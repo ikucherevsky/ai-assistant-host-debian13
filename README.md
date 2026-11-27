@@ -19,7 +19,7 @@
 
 ```bash
 sudo apt update
-sudo apt install -y git ca-certificates chromium
+sudo apt install -y git ca-certificates curl chromium
 cat /etc/debian_version
 node --version
 npm --version
@@ -31,6 +31,8 @@ npm ci
 ```
 
 Для клонирования закрытого репозитория нужна учётная запись GitHub с доступом. Можно скопировать весь каталог из доверенного источника и продолжить с `npm ci`. Держите `server`, `plugin`, `web`, `package.json` и `package-lock.json` в одном каталоге.
+
+Если `node --version` показывает версию ниже 22, установите актуальную LTS-сборку Node.js для Linux своей архитектуры по официальной инструкции. Затем откройте новый терминал и повторите проверку версии перед `npm ci`. [Установка Node.js](https://nodejs.org/en/download)
 
 ## 2. Первый запуск без GigaCowork
 
