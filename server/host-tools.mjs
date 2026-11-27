@@ -8,6 +8,16 @@ import {readAgentImage} from './agent-image.mjs';
 import {resultSchema} from './result-schema.mjs';
 import {dataDirectory} from './runtime-paths.mjs';
 
+const officeTools = [
+  'r7_ai_host_get_task', 'r7_ai_host_progress', 'r7_ai_host_submit_result',
+  'r7_ai_host_submit_image', 'r7_ai_host_image_source', 'r7_ai_host_fail_task',
+  'gigachat_image'
+];
+const officePermissions = [
+  { permission: '*', pattern: '*', action: 'deny' },
+  ...officeTools.map(permission => ({ permission, pattern: '*', action: 'allow' }))
+];
+
 async function configuredModel(file) {
   let raw;
   try { raw=await readFile(file,'utf8'); }
@@ -29,6 +39,25 @@ function providerFailure(error){
   if(code===429||/too many requests|rate.limit/i.test(message))return 'Провайдер модели ограничил число запросов (429). Повторите запрос позже.';
   if(name==='MessageAbortedError')return 'Выполнение запроса прервано в GigaCowork.';
   return 'GigaCowork завершил запрос с ошибкой модели. Подробности доступны в служебной сессии AI Assistant · Р7.';
+}
+function imageFailure(error) {
+  const jsonStart = error.indexOf('{');
+  let details;
+  if (jsonStart !== -1) {
+    try { details = JSON.parse(error.slice(jsonStart)).error; } catch {}
+  }
+  if (details?.code === 'image_daily_limit') {
+    const limit = Number.isInteger(details.limit) && details.limit > 0 ? ` в ${details.limit} генераций` : '';
+    const reset = typeof details.reset_at === 'string' ? Date.parse(details.reset_at) : NaN;
+    const resetTime = Number.isFinite(reset) ? new Intl.DateTimeFormat('ru-RU', {
+      timeZone: 'Europe/Moscow', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'
+    }).format(reset) : '';
+    return `Исчерпан суточный лимит${limit} (429).` +
+      (resetTime ? ` Лимит обновится ${resetTime} по Москве.` : ' Повторите после обновления лимита.');
+  }
+  if (/\b429\b|rate.limit|too many requests/i.test(error)) return 'Генератор изображений ограничил число запросов (429). Повторите позже.';
+  if (/timeout|timed out/i.test(error)) return 'Генератор изображений не успел ответить. Повторите запрос.';
+  return 'Генератор изображений завершился ошибкой. Повторите запрос.';
 }
 export async function createHostHooks({client,directory},bridge,{schemaModule,listenerSlot={},imageRoots,modelFile=join(dataDirectory,'host-model.json')}={}){
   let z;if(schemaModule)z=(await import(schemaModule)).z;else{try{z=(await import(pathToFileURL(join(homedir(),'.config/gigatool/node_modules/@opencode-ai/plugin/dist/tool.js')).href)).tool.schema;}catch(_){z=(await import('zod/v4')).z;}}
@@ -56,7 +85,7 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
   });
 
   const workspace={};
-  let disposed=false,stopping;
+  let disposed=false,stopping,officeChat;
   async function listen(chatId){
     if(disposed)throw Error('Рабочая область GigaCowork закрыта');
     await host('/host/pending');
@@ -74,6 +103,7 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
     stopping ??= dispatch.stop(chatId).finally(()=>{
       delete listenerSlot.owner;
       delete listenerSlot.chatId;
+      if (officeChat === chatId) officeChat = undefined;
       stopping=undefined;
     });
     await stopping;
@@ -82,12 +112,13 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
   async function listenAutomatically(){
     if(disposed||typeof client?.session?.create!=='function')return false;
     const created=await client.session.create({
-      query:{directory},body:{title:'AI Assistant · Р7'},
+      query:{directory},body:{title:'AI Assistant · Р7',permission:officePermissions},
       signal:AbortSignal.timeout(8000)
     });
     const chatId=created?.data?.id;
     if(!chatId||created.response?.ok===false)throw Error('GigaCowork не смог открыть сессию AI Assistant');
     await listen(chatId);
+    officeChat = chatId;
     return true;
   }
 
@@ -106,6 +137,29 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
       if(event.type==='session.deleted')await stop(event.properties.info.id);
       if(event.type==='session.error'&&event.properties?.sessionID&&event.properties.error){
         await dispatch.failActiveSession(event.properties.sessionID,providerFailure(event.properties.error)).catch(()=>{});
+      }
+      const properties = event.properties;
+      if (!officeChat || (properties?.sessionID ?? properties?.part?.sessionID) !== officeChat) return;
+      if ((event.type === 'permission.asked' || event.type === 'permission.updated') && properties.id) {
+        const reason = 'GigaCowork запросил дополнительное разрешение. Операция остановлена. Повторите запрос.';
+        await dispatch.failActiveSession(officeChat, reason).catch(() => {});
+        const body = { reply: 'reject' };
+        if (typeof client.permission?.reply === 'function') {
+          await client.permission.reply({ path: { requestID: properties.id }, query: { directory }, body }).catch(() => {});
+        } else {
+          await client.postSessionIdPermissionsPermissionId?.({
+            path: { id: officeChat, permissionID: properties.id }, query: { directory }, body: { response: 'reject' }
+          }).catch(() => {});
+        }
+      }
+      const part = properties?.part;
+      if (event.type === 'message.part.updated' && part?.type === 'tool' &&
+          part.tool === 'gigachat_image' && part.state?.status === 'error') {
+        let active;
+        try { active = dispatch.binding(officeChat); } catch { return; }
+        if (active.scenario !== 'image' || !(part.state.time?.start >= active.started)) return;
+        const reason = imageFailure(typeof part.state.error === 'string' ? part.state.error : '');
+        await dispatch.failActiveSession(officeChat, reason).catch(() => {});
       }
     },
     tool:{

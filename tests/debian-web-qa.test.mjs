@@ -64,12 +64,12 @@ test('Debian plugin entry opens a service session and delivers the result automa
   const { port } = probe.address();
   await new Promise(resolve => probe.close(resolve));
   const url = 'http://127.0.0.1:' + port;
-  let hooks, created = 0, failNext = true;
+  let hooks, permissions, created = 0, failNext = true;
   const requestedModels = [];
   const sessionID = 'automatic-debian-test';
   try {
     hooks = await createDebianQaPlugin({ codeFile, port }).server({ directory, client: { session: {
-      async create() { created++; return { data: { id: sessionID } }; },
+      async create({ body }) { created++; permissions = body.permission; return { data: { id: sessionID } }; },
       async promptAsync({ body }) {
         requestedModels.push(body.model);
         if (failNext) {
@@ -80,6 +80,16 @@ test('Debian plugin entry opens a service session and delivers the result automa
           return { response: { ok: true } };
         }
         const task = JSON.parse(await hooks.tool.r7_ai_host_get_task.execute({}, { sessionID }));
+        if (task.scenario === 'image') {
+          await hooks.event({ event: { type: 'message.part.updated', properties: {
+            part: { sessionID, type: 'tool', tool: 'gigachat_image', state: {
+              status: 'error',
+              error: 'HTTP 429 {"error":{"code":"image_daily_limit","reset_at":"2026-11-27T21:00:00.000Z","limit":40}}',
+              time: { start: Date.now() }
+            } }
+          } } });
+          return { response: { ok: true } };
+        }
         const receipt = JSON.parse(await hooks.tool.r7_ai_host_submit_result.execute({
           taskId: task.id, result: { kind: 'text', text: 'Из детского зала забрали 8 книг.' }
         }, { sessionID }));
@@ -92,9 +102,10 @@ test('Debian plugin entry opens a service session and delivers the result automa
     const { pluginToken } = await response.json();
     assert.ok(pluginToken);
     headers.Authorization = 'Bearer ' + pluginToken;
-    async function runTask(){
+    async function runTask(scenario = 'questions'){
       const post = await fetch(url + '/tasks', { method: 'POST', headers, body: JSON.stringify({
-        scenario: 'questions', scope: 'document', text: 'Детский зал: 8 книг.', prompt: 'Сколько?'
+        scenario, scope: 'document', text: scenario === 'image' ? '' : 'Детский зал: 8 книг.',
+        prompt: scenario === 'image' ? 'Книга' : 'Сколько?'
       }) });
       assert.equal(post.status, 200);
       const { id } = await post.json();
@@ -110,8 +121,14 @@ test('Debian plugin entry opens a service session and delivers the result automa
     assert.match(failed.error, /биллинг не активен/);
     const task = await runTask();
     assert.equal(task.state, 'ready');
+    const image = await runTask('image');
+    assert.equal(image.state, 'failed');
+    assert.match(image.error, /суточный лимит в 40 генераций.*28 ноября.*00:00 по Москве/);
     assert.equal(created, 1);
-    assert.deepEqual(requestedModels, [model, model]);
+    assert.deepEqual(requestedModels, [model, model, model]);
+    assert.deepEqual(permissions[0], { permission: '*', pattern: '*', action: 'deny' });
+    assert.ok(permissions.some(rule => rule.permission === 'gigachat_image' && rule.action === 'allow'));
+    assert.ok(!permissions.some(rule => rule.permission === 'bash'));
     assert.match(task.result.text, /8 книг/);
   } finally {
     await hooks?.dispose();

@@ -2,7 +2,7 @@
   const $ = id => document.getElementById(id);
   const panelId = crypto.randomUUID();
   let session, task, heartbeat, pollTimer, busy = false;
-  let comparison;
+  let comparison, previousImage;
   const active = () => ['queued', 'working'].includes(task?.state);
 
   async function request(path, method = 'GET', payload) {
@@ -48,6 +48,7 @@
       if (task?.id !== id || !active()) return;
       task = update;
       if (task.state === 'ready') {
+        previousImage = undefined;
         const result = task.result;
         $('compare').hidden = task.scenario !== 'style' || result.kind !== 'text' || !task.text?.trim();
         $('status').textContent = 'Готово.';
@@ -59,6 +60,12 @@
           ? result.slides.map(slide => [slide.title, ...slide.bullets.map(line => '• ' + line)].join('\n')).join('\n\n')
           : result.kind === 'formatted' ? AIFormat.text(result.blocks) + '\n\nКегль основного текста: ' + result.profile.body.size
           : result.text || '';
+      } else if (task.state === 'failed' && task.scenario === 'image') {
+        $('status').textContent = (task.error || 'Генерация завершилась ошибкой.') + ' Описание сохранено.';
+        if (previousImage) {
+          task = previousImage;
+          previousImage = undefined;
+        }
       } else {
         $('status').textContent = task.error || ({ queued: 'В очереди', working: 'В работе', cancelled: 'Отменено' })[task.state] || task.state;
       }
@@ -71,6 +78,7 @@
     if (session) await json('/session', 'DELETE').catch(() => {});
     session = undefined;
     task = undefined;
+    previousImage = undefined;
     $('connection').textContent = 'Нет подключения';
     $('mode').textContent = 'Подключитесь, чтобы узнать режим обработки запросов.';
     session = await json('/pair', 'POST', { code: $('code').value.trim(), panelId, title: 'Тест AI Assistant' });
@@ -94,12 +102,6 @@
     if (session === current) heartbeat = setInterval(updateConnection, 3000);
   });
   action('send', async () => {
-    task = undefined;
-    comparison = undefined;
-    $('comparison').hidden = true;
-    $('onlyChanges').checked = false;
-    $('compare').setAttribute('aria-expanded', 'false');
-    render();
     const scenario = $('scenario').value;
     const text = scenario === 'image' ? '' : $('source').value.trim();
     const prompt = $('prompt').value.trim();
@@ -107,7 +109,14 @@
     if (scenario === 'format') {
       payload.formatting = { profile: AIFormat.profile(), sourceBlocks: [{ type: 'paragraph', text }], protectedIds: [], allowStructure: false };
     }
-    task = await json('/tasks', 'POST', payload);
+    const queued = await json('/tasks', 'POST', payload);
+    previousImage = scenario === 'image' && task?.state === 'ready' && task.result.kind === 'image' ? task : undefined;
+    task = queued;
+    comparison = undefined;
+    $('comparison').hidden = true;
+    $('onlyChanges').checked = false;
+    $('compare').setAttribute('aria-expanded', 'false');
+    render();
     $('status').textContent = 'Задача отправлена.';
     pollTimer = setTimeout(poll, 150);
   });

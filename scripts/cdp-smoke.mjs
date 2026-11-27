@@ -101,6 +101,24 @@ try {
       assert.ok(filtered > 0 && filtered < cells);
     }
   }
+  const previousImage = await evaluate("document.querySelector('#image').src");
+  await evaluate(`(() => {
+    const realFetch = window.fetch;
+    const task = { id: 'image-quota-test', scenario: 'image', state: 'queued' };
+    const error = 'Исчерпан суточный лимит в 40 генераций (429). Лимит обновится 28 ноября в 00:00 по Москве.';
+    window.fetch = (path, options) => {
+      if (path === '/tasks' && options?.method === 'POST') return Promise.resolve(Response.json(task));
+      if (path === '/tasks/' + task.id) return Promise.resolve(Response.json({ ...task, state: 'failed', error }));
+      return realFetch(path, options);
+    };
+    document.querySelector('#prompt').value = 'Зелёная книга';
+    document.querySelector('#send').click();
+  })()`);
+  await until(() => evaluate("document.querySelector('#status').textContent.includes('суточный лимит')"));
+  assert.match(await evaluate("document.querySelector('#status').textContent"), /28 ноября в 00:00 по Москве.*Описание сохранено/);
+  assert.equal(await evaluate("document.querySelector('#prompt').value"), 'Зелёная книга');
+  assert.equal(await evaluate("document.querySelector('#output').hidden"), false);
+  assert.equal(await evaluate("document.querySelector('#image').src"), previousImage);
   console.log('CDP: web → HTTP Host → MCP → web, 6 сценариев.');
 } finally {
   socket?.close();
