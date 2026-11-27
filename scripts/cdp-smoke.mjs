@@ -24,6 +24,8 @@ try {
     profile = await mkdtemp(join(tmpdir(), 'r7-cdp-'));
     browser = spawn(process.env.CHROMIUM ?? 'chromium', [
       '--headless', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+      // The isolated CI container runs as root and opens only the fixture on loopback.
+      ...(process.env.R7_QA_CI_CONTAINER === '1' ? ['--no-sandbox'] : []),
       '--no-first-run', '--user-data-dir=' + profile, 'about:blank'
     ], { stdio: 'ignore', windowsHide: true });
     const exited = new Promise(resolve => {
@@ -70,6 +72,8 @@ try {
   await until(() => evaluate("document.querySelector('.app-icon')?.naturalWidth === 64"));
   await evaluate(`document.querySelector('#code').value=${JSON.stringify(app.code)};document.querySelector('#pair').click()`);
   await until(() => evaluate("!document.querySelector('#send').disabled"));
+  assert.match(await evaluate("document.querySelector('#mode').textContent"), /Автономный режим/);
+  assert.match(await evaluate("document.querySelector('#connection').textContent"), /Тестовый обработчик готов/);
   for (const [scenario, text] of [['questions','8 книг'],['summary','районной библиотеке'],['style','Тестовый вариант'],['presentation','Книжный обмен'],['format','14'],['image',null]]) {
     await evaluate(`(() => {
       const choice=document.querySelector('#scenario');
@@ -79,8 +83,17 @@ try {
     })()`);
     await until(() => evaluate("!document.querySelector('#output').hidden"));
     if (text) assert.ok((await evaluate("document.querySelector('#result').textContent")).includes(text), scenario);
-    else assert.ok((await evaluate("document.querySelector('#image').src")).startsWith('data:image/png'));
+    else {
+      await evaluate("document.querySelector('#image').decode()");
+      assert.deepEqual(await evaluate("[document.querySelector('#image').naturalWidth, document.querySelector('#image').naturalHeight]"), [640, 360]);
+      await until(() => evaluate("document.querySelector('#imageInfo').textContent.includes('640 × 360')"));
+    }
     assert.equal(await evaluate("document.querySelector('#compare').hidden"), scenario !== 'style');
+    if (scenario === 'questions') {
+      await evaluate("document.querySelector('#prompt').value='Сколько всего было книг?';document.querySelector('#send').click()");
+      await until(() => evaluate("!document.querySelector('#output').hidden"));
+      assert.match(await evaluate("document.querySelector('#result').textContent"), /Принесли 30 книг, забрали 22/);
+    }
     if (scenario === 'style') {
       const cells = await evaluate("document.querySelector('#compare').click();document.querySelectorAll('.ai-compare-cell').length");
       assert.ok(cells > 2);

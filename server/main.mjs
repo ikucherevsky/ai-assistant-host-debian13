@@ -83,7 +83,9 @@ export async function start({port=47847,code=String(randomInt(100000,1000000)),s
         if(req.method!=='GET')return json({error:'Метод не поддерживается'},405);
         if(url.pathname==='/host/pending'){hostSeen=Date.now();return json([...store.sessions.values()].filter(s=>!s.testing&&!s.closed&&Date.now()-s.seen<store.ttl).flatMap(s=>store.pending(s).filter(t=>t.state==='queued').map(t=>({id:t.id,title:s.title,scenario:t.scenario,created:t.created,sessionId:s.id,mcpUrl:`http://127.0.0.1:${server.address().port}/mcp`,mcpToken:s.mcpToken}))).sort((a,b)=>a.created-b.created));}
         const target=url.pathname.match(/^\/host\/tasks\/([a-f0-9-]+)\/([a-f0-9-]+)$/);
-        if(!target)throw Error('Неизвестный маршрут host');const s=store.sessions.get(target[1]);if(!s)throw Error('Исходная панель закрыта');store.auth(s.mcpToken,'mcp');const t=store.find(s,target[2]);return json({id:t.id,state:t.state,...(['ready','applied'].includes(t.state)&&t.result?{submissionHash:t.submissionHash,delivery:deliveryForTask(t)}:{})});
+        if(!target)throw Error('Неизвестный маршрут host');
+        hostSeen=Date.now();
+        const s=store.sessions.get(target[1]);if(!s)throw Error('Исходная панель закрыта');store.auth(s.mcpToken,'mcp');const t=store.find(s,target[2]);return json({id:t.id,state:t.state,...(['ready','applied'].includes(t.state)&&t.result?{submissionHash:t.submissionHash,delivery:deliveryForTask(t)}:{})});
       }
       if(url.pathname==='/mcp'){
         const s=store.auth(token,'mcp');
@@ -91,7 +93,10 @@ export async function start({port=47847,code=String(randomInt(100000,1000000)),s
         const mcp=createMcp(store,s);res.on('close',()=>{transport.close();mcp.close();});await mcp.connect(transport);await transport.handleRequest(req,res,body);return;
       }
       const s=store.auth(token,'plugin');
-      if(req.method==='POST'&&url.pathname==='/heartbeat'){store.heartbeat(s);return json({ok:true,coworkReady:Date.now()-hostSeen<10000});}
+      if(req.method==='POST'&&url.pathname==='/heartbeat'){
+        store.heartbeat(s);
+        return json({ok:true,coworkReady:Date.now()-hostSeen<10000,...(qaWeb?{mode:ensureListener?'gigacowork':'fixture'}:{})});
+      }
       if(req.method==='DELETE'&&url.pathname==='/session'){store.close(s);return json({ok:true});}
       if(req.method==='POST'&&url.pathname==='/tasks'){
         const task=store.task(s,body);

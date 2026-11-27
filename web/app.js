@@ -13,6 +13,16 @@
     return response;
   }
   const json = async (...args) => (await request(...args)).json();
+  async function checkConnection(current) {
+    const { mode, coworkReady } = await json('/heartbeat', 'POST', {});
+    if (session !== current) return;
+    $('mode').textContent = mode === 'fixture'
+      ? 'Автономный режим. Ответы и изображение заготовлены для проверки стенда.'
+      : 'GigaCowork. Запросы обрабатываются в рабочей области с настроенной моделью.';
+    $('connection').textContent = mode === 'fixture'
+      ? (coworkReady ? 'Тестовый обработчик готов' : 'Host подключён · ожидание тестового обработчика')
+      : (coworkReady ? 'Host подключён · GigaCowork принимает задачи' : 'Host подключён · ожидание GigaCowork');
+  }
   function render() {
     $('pair').disabled = busy || active();
     $('send').disabled = !session || busy || active();
@@ -42,6 +52,7 @@
         $('compare').hidden = task.scenario !== 'style' || result.kind !== 'text' || !task.text?.trim();
         $('status').textContent = 'Готово.';
         $('image').hidden = result.kind !== 'image';
+        $('imageInfo').hidden = result.kind !== 'image';
         if (result.kind === 'image') $('image').src = result.data;
         else $('image').removeAttribute('src');
         $('result').textContent = result.kind === 'slides'
@@ -61,13 +72,15 @@
     session = undefined;
     task = undefined;
     $('connection').textContent = 'Нет подключения';
+    $('mode').textContent = 'Подключитесь, чтобы узнать режим обработки запросов.';
     session = await json('/pair', 'POST', { code: $('code').value.trim(), panelId, title: 'Тест AI Assistant' });
     $('code').value = '';
-    $('connection').textContent = 'Подключено';
     $('status').textContent = '';
-    heartbeat = setInterval(async () => {
-      try { await json('/heartbeat', 'POST', {}); }
+    const current = session;
+    async function updateConnection() {
+      try { await checkConnection(current); }
       catch (error) {
+        if (session !== current) return;
         clearInterval(heartbeat);
         clearTimeout(pollTimer);
         session = undefined;
@@ -76,7 +89,9 @@
         $('status').textContent = error.message;
         render();
       }
-    }, 10000);
+    }
+    await updateConnection();
+    if (session === current) heartbeat = setInterval(updateConnection, 3000);
   });
   action('send', async () => {
     task = undefined;
@@ -123,6 +138,15 @@
     if (show) showComparison();
   };
   $('onlyChanges').onchange = showComparison;
+  $('image').onload = () => {
+    const { naturalWidth, naturalHeight } = $('image');
+    $('imageInfo').textContent = `${naturalWidth} × ${naturalHeight} пикс.` +
+      (Math.min(naturalWidth, naturalHeight) < 64 ? ' Изображение слишком маленькое для полноценного просмотра.' : '');
+  };
+  $('image').onerror = () => {
+    $('image').hidden = true;
+    $('imageInfo').textContent = 'Браузер не смог открыть изображение. Скачайте файл для диагностики.';
+  };
   $('scenario').addEventListener('change', () => {
     $('source').disabled = $('scenario').value === 'image';
     $('prompt').value = ({

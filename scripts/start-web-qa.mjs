@@ -4,9 +4,14 @@ import { join } from 'node:path';
 import { start } from '../server/main.mjs';
 import { createHostHooks } from '../server/host-tools.mjs';
 import { pathToFileURL } from 'node:url';
+import { readFile } from 'node:fs/promises';
 
-const testPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nO0AAAAASUVORK5CYII=';
+const bookCount = new Intl.PluralRules('ru');
+const bookForms = { one: 'книгу', few: 'книги', many: 'книг', other: 'книг' };
+const books = count => count + ' ' + bookForms[bookCount.select(Number(count))];
+
 export async function startWebFixture({ port = 47849, code = randomBytes(18).toString('hex') } = {}) {
+  const testPng = 'data:image/png;base64,' + (await readFile(new URL('fixtures/book.png', import.meta.url))).toString('base64');
   const app = await start({ port, code, allowCodePair: true, qaWeb: true });
   const sessionID = 'local-fixture';
   let hooks;
@@ -16,7 +21,18 @@ export async function startWebFixture({ port = 47849, code = randomBytes(18).toS
     return result;
   };
   function fixture(task) {
-    if (task.scenario === 'questions') return { kind: 'text', text: 'Тестовый ответ: в детском зале забрали 8 книг.' };
+    if (task.scenario === 'questions') {
+      const brought = task.text.match(/принесли\s+(\d+)\s+книг/i)?.[1];
+      const taken = task.text.match(/забрали\s+(\d+)/i)?.[1];
+      const children = task.text.match(/(?:в детском зале забрали\s+(\d+)|(\d+)\s+книг\S*\s+забрали в детском зале)/i);
+      const childCount = children?.[1] ?? children?.[2];
+      let answer = 'Для этого вопроса используйте режим GigaCowork.';
+      if (/детск/i.test(task.prompt) && childCount) answer = 'В детском зале забрали ' + books(childCount) + '.';
+      else if (/принес|принёс/i.test(task.prompt) && brought) answer = 'Участники принесли ' + books(brought) + '.';
+      else if (/забрал/i.test(task.prompt) && taken) answer = 'Участники забрали ' + books(taken) + '.';
+      else if (/сколько всего/i.test(task.prompt) && brought && taken) answer = 'Принесли ' + books(brought) + ', забрали ' + books(taken) + '.';
+      return { kind: 'text', text: 'Тестовый режим. ' + answer };
+    }
     if (task.scenario === 'style') return { kind: 'text', text: 'Тестовый вариант: ' + task.text };
     if (task.scenario === 'image') return { kind: 'image', data: testPng };
     if (task.scenario === 'presentation') return { kind: 'slides', slides: [{ title: 'Книжный обмен', bullets: ['Принесли 30 книг', 'Забрали 22 книги'] }] };

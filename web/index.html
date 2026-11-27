@@ -9,7 +9,7 @@
 <script defer src="app.js"></script>
 <main>
   <h1><img class="app-icon" src="icon.png" alt="" width="32" height="32">Тест AI Assistant Host</h1>
-  <p>Отправьте тестовые данные в Host и проверьте результат MCP.</p>
+  <p id="mode" role="status">Подключитесь, чтобы узнать режим обработки запросов.</p>
   <section class="card" aria-label="Подключение">
     <label>Код подключения <input id="code" type="password" autocomplete="off"></label>
     <button id="pair" type="button">Подключить</button>
@@ -31,6 +31,7 @@
     <h2>Результат</h2>
     <pre id="result"></pre>
     <img id="image" hidden alt="Результат генерации">
+    <p id="imageInfo" hidden></p>
     <button id="compare" type="button" aria-expanded="false" hidden>Сравнить стиль</button>
     <button id="download" type="button">Скачать результат</button>
     <section id="comparison" aria-label="Сравнение стиля" hidden>

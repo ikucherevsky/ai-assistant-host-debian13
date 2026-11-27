@@ -18,3 +18,11 @@ jobs:
           node --version
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - name: Install Chromium
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends chromium
+      - name: Run browser smoke tests over CDP
+        env:
+          R7_QA_CI_CONTAINER: '1'
+        run: npm run qa:cdp

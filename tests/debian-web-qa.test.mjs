@@ -29,7 +29,7 @@ test('web QA requires a secret, completes a real MCP round trip and exports DOCX
     assert.equal(session.mcpToken, undefined);
     const headers = { Authorization: 'Bearer ' + session.pluginToken, Origin: fixture.url, 'Content-Type': 'application/json' };
     const post = await fetch(fixture.url + '/tasks', { method: 'POST', headers, body: JSON.stringify({
-      scenario: 'questions', scope: 'document', text: 'В детском зале забрали 8 книг.', prompt: 'Сколько?'
+      scenario: 'questions', scope: 'document', text: 'В детском зале забрали 3 книги.', prompt: 'Сколько книг забрали в детском зале?'
     }) });
     assert.equal(post.status, 200);
     const { id } = await post.json();
@@ -41,7 +41,7 @@ test('web QA requires a secret, completes a real MCP round trip and exports DOCX
       await wait(100);
     }
     assert.equal(task.state, 'ready');
-    assert.match(task.result.text, /8 книг/);
+    assert.match(task.result.text, /3 книг/);
     const exported = await fetch(taskPath + '/export', { headers });
     assert.equal(exported.status, 200);
     assert.equal(Buffer.from(await exported.arrayBuffer()).subarray(0, 2).toString(), 'PK');
