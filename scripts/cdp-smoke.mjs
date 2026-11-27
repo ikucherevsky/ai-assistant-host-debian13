@@ -74,6 +74,7 @@ try {
   await until(() => evaluate("!document.querySelector('#send').disabled"));
   assert.match(await evaluate("document.querySelector('#mode').textContent"), /Автономный режим/);
   assert.match(await evaluate("document.querySelector('#connection').textContent"), /Тестовый обработчик готов/);
+  const waitForResult = () => until(() => evaluate("!document.querySelector('#send').disabled && !document.querySelector('#output').hidden"));
   for (const [scenario, text] of [['questions','8 книг'],['summary','районной библиотеке'],['style','Тестовый вариант'],['presentation','Книжный обмен'],['format','14'],['image',null]]) {
     await evaluate(`(() => {
       const choice=document.querySelector('#scenario');
@@ -81,7 +82,7 @@ try {
       choice.dispatchEvent(new Event('change'));
       document.querySelector('#send').click();
     })()`);
-    await until(() => evaluate("!document.querySelector('#output').hidden"));
+    await waitForResult();
     if (text) assert.ok((await evaluate("document.querySelector('#result').textContent")).includes(text), scenario);
     else {
       await evaluate("document.querySelector('#image').decode()");
@@ -91,7 +92,7 @@ try {
     assert.equal(await evaluate("document.querySelector('#compare').hidden"), scenario !== 'style');
     if (scenario === 'questions') {
       await evaluate("document.querySelector('#prompt').value='Сколько всего было книг?';document.querySelector('#send').click()");
-      await until(() => evaluate("!document.querySelector('#output').hidden"));
+      await waitForResult();
       assert.match(await evaluate("document.querySelector('#result').textContent"), /Принесли 30 книг, забрали 22/);
     }
     if (scenario === 'style') {
