@@ -5,9 +5,10 @@
 <title>AI Assistant Host — тестовый стенд</title>
 <link rel="stylesheet" href="styles.css">
 <script defer src="format-model.js"></script>
+<script defer src="preview-compare.js"></script>
 <script defer src="app.js"></script>
 <main>
-  <h1>Тест AI Assistant Host</h1>
+  <h1><img class="app-icon" src="icon.png" alt="" width="32" height="32">Тест AI Assistant Host</h1>
   <p>Отправьте тестовые данные в Host и проверьте результат MCP.</p>
   <section class="card" aria-label="Подключение">
     <label>Код подключения <input id="code" type="password" autocomplete="off"></label>
@@ -30,7 +31,12 @@
     <h2>Результат</h2>
     <pre id="result"></pre>
     <img id="image" hidden alt="Результат генерации">
+    <button id="compare" type="button" aria-expanded="false" hidden>Сравнить стиль</button>
     <button id="download" type="button">Скачать результат</button>
+    <section id="comparison" aria-label="Сравнение стиля" hidden>
+      <label class="compare-filter"><input type="checkbox" id="onlyChanges"> Скрыть совпадающие предложения</label>
+      <div id="comparisonGrid"></div>
+    </section>
   </section>
 </main>
 </html>

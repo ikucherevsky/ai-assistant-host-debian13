@@ -2,6 +2,7 @@
   const $ = id => document.getElementById(id);
   const panelId = crypto.randomUUID();
   let session, task, heartbeat, pollTimer, busy = false;
+  let comparison;
   const active = () => ['queued', 'working'].includes(task?.state);
 
   async function request(path, method = 'GET', payload) {
@@ -38,6 +39,7 @@
       task = update;
       if (task.state === 'ready') {
         const result = task.result;
+        $('compare').hidden = task.scenario !== 'style' || result.kind !== 'text' || !task.text?.trim();
         $('status').textContent = 'Готово.';
         $('image').hidden = result.kind !== 'image';
         if (result.kind === 'image') $('image').src = result.data;
@@ -78,6 +80,10 @@
   });
   action('send', async () => {
     task = undefined;
+    comparison = undefined;
+    $('comparison').hidden = true;
+    $('onlyChanges').checked = false;
+    $('compare').setAttribute('aria-expanded', 'false');
     render();
     const scenario = $('scenario').value;
     const text = scenario === 'image' ? '' : $('source').value.trim();
@@ -106,6 +112,17 @@
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   });
+  function showComparison() {
+    comparison ??= createPreviewComparison(task.text, task.result.text);
+    $('comparisonGrid').replaceChildren(renderPreviewComparison(document, comparison, $('onlyChanges').checked));
+  }
+  $('compare').onclick = () => {
+    const show = $('comparison').hidden;
+    $('comparison').hidden = !show;
+    $('compare').setAttribute('aria-expanded', String(show));
+    if (show) showComparison();
+  };
+  $('onlyChanges').onchange = showComparison;
   $('scenario').addEventListener('change', () => {
     $('source').disabled = $('scenario').value === 'image';
     $('prompt').value = ({

@@ -21,7 +21,12 @@ export async function start({port=47847,code=String(randomInt(100000,1000000)),s
   if(qaWeb&&(!allowCodePair||typeof code!=='string'||!/^[a-zA-Z0-9_-]{16,128}$/.test(code)))throw Error('Для веб-стенда требуется локальный код длиной от 16 символов');
   const staticFiles=new Map();
   if(qaWeb){
-    for(const [route,file,type] of [['/','index.html','text/html'],['/app.js','app.js','text/javascript'],['/styles.css','styles.css','text/css'],['/format-model.js','../plugin/format-model.js','text/javascript']]){
+    for(const [route,file,type] of [
+      ['/','index.html','text/html'],['/app.js','app.js','text/javascript'],['/styles.css','styles.css','text/css'],
+      ['/format-model.js','../plugin/format-model.js','text/javascript'],
+      ['/preview-compare.js','../plugin/preview-compare.js','text/javascript'],
+      ['/icon.png','../plugin/assets/icon-designer@2x.png','image/png']
+    ]){
       staticFiles.set(route,{type,bytes:await readFile(new URL('../web/'+file,import.meta.url))});
     }
   }
@@ -57,7 +62,7 @@ export async function start({port=47847,code=String(randomInt(100000,1000000)),s
       if(qaOrigin&&!/^\/(?:pair|heartbeat|session|tasks(?:\/[a-f0-9-]+(?:\/(?:cancel|export))?)?)$/.test(url.pathname))return json({error:'Маршрут недоступен из веб-стенда'},403);
       if(req.method==='GET'&&staticFiles.has(url.pathname)){
         const {type,bytes}=staticFiles.get(url.pathname);
-        res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff'});
+        res.writeHead(200,{'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8'),'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff'});
         return res.end(bytes);
       }
       if(origin!==undefined&&(url.pathname==='/mcp'||url.pathname.startsWith('/host/')||url.pathname==='/health'))return json({error:'Origin не разрешён'},403);

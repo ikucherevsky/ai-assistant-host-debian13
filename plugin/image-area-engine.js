@@ -9,6 +9,31 @@ class ImageAreaEngine{
  images(){return this.api.GetDocument().GetAllImages();}
  id(i){return i.Drawing.Get_Id?.()||i.Drawing.Id;}
  guard(){const d=this.api.GetDocument(),h=this.history();return JSON.stringify([h.Index,h.Points.length,h.Points[h.Index]?.Time,d.GetAllParagraphs().map(p=>[p.Paragraph.Get_Id(),p.GetText()]),this.images().map(i=>[this.id(i),i.GetWidth(),i.GetHeight(),i.Drawing.X,i.Drawing.Y]),this.dd.m_arrPages.map(p=>[p.width_mm,p.height_mm])]);}
+ placementState(page){
+  const logic=this.api.WordControl.m_oLogicDocument;
+  const layout=logic.Pages?.[page],drawing=this.dd.m_arrPages[page];
+  if(!layout||!drawing)return null;
+  const start=logic.Content?.[layout.Pos]?.Get_Id?.();
+  if(!start)return null;
+  return {
+   page:JSON.stringify([start,layout.Pos,drawing.width_mm,drawing.height_mm,layout.X,layout.Y,layout.XLimit,layout.YLimit,layout.Margins]),
+   pageCount:logic.Pages.length,
+   paragraphs:this.api.GetDocument().GetAllParagraphs().map(p=>{
+    const native=p.Paragraph, first=native.Pages?.[0];
+    return JSON.stringify([native.Get_Id(),p.GetText().replace(/[\r\n\f\v]+$/u,''),
+     native.Get_StartPage_Absolute?.(),first?.X,first?.Y]);
+   }),
+   images:JSON.stringify(this.images().filter(i=>i.Drawing.PageNum<=page)
+    .map(i=>[this.id(i),i.Drawing.PageNum,i.Drawing.X,i.Drawing.Y,i.GetWidth(),i.GetHeight()]))
+  };
+ }
+ canPlaceArea(area){
+  if(this.guard()===area.guard)return true;
+  if(!area.placement||area.wrap==='inline')return false;
+  const before=area.placement,after=this.placementState(area.box.page);
+  return !!after&&after.page===before.page&&after.images===before.images&&after.pageCount>before.pageCount&&
+   before.paragraphs.every((paragraph,index)=>paragraph===after.paragraphs[index]);
+ }
  metrics(page){const p=this.dd.m_arrPages.find(p=>p.drawingPage?.pageIndex===page);if(!p)return null;const r=this.viewer.getBoundingClientRect(),b=p.drawingPage;return {width:p.width_mm,height:p.height_mm,left:r.left+b.left*r.width/this.viewer.clientWidth,top:r.top+b.top*r.height/this.viewer.clientHeight,sx:(b.right-b.left)/p.width_mm*r.width/this.viewer.clientWidth,sy:(b.bottom-b.top)/p.height_mm*r.height/this.viewer.clientHeight};}
  point(e){for(let n=Math.max(0,this.dd.m_lDrawingFirst);n<=this.dd.m_lDrawingEnd;n++){const p=this.dd.m_arrPages[n],m=this.metrics(p.drawingPage.pageIndex);if(m&&e.clientX>=m.left&&e.clientX<=m.left+m.width*m.sx&&e.clientY>=m.top&&e.clientY<=m.top+m.height*m.sy)return {page:p.drawingPage.pageIndex,x:(e.clientX-m.left)/m.sx,y:(e.clientY-m.top)/m.sy};}return null;}
  extent(e){if(!this.anchor)return null;const m=this.dragMetrics||this.metrics(this.anchor.page);return ImageAreaGeometry.constrain(this.anchor,{x:(e.clientX-m.left)/m.sx,y:(e.clientY-m.top)/m.sy},m,this.ratio);}
@@ -47,7 +72,7 @@ class ImageAreaEngine{
   return area;
  }
  selectedArea(){if(!this.box||!this.preview||!this.tx)throw Error('Сначала выделите область.');return {box:{...this.box},actual:{...this.actual},wrap:this.wrap,guard:this.originalGuard,owner:this.owner};}
- choose(){const area=this.selectedArea();this.finishTransaction();if(this.options.hideNativeSelection)this.clearNativeSelection();this.removeOverlay();this.box=this.displayBox=null;return area;}
+ choose(){const area=this.selectedArea();this.finishTransaction();if(this.options.hideNativeSelection)this.clearNativeSelection();this.removeOverlay();this.box=this.displayBox=null;return {...area,placement:this.placementState(area.box.page)};}
  commit(){if(!this.preview||!this.tx)throw Error('Нет предпросмотра для вставки.');const h=this.history();if(h.Index!==this.preview.index||h.Points[h.Index]!==this.preview.point)throw Error('Документ изменился. Повторите выделение.');const result={box:{...this.box},actual:{...this.actual},wrap:this.wrap,before:this.tx.ids.size,after:this.images().length};this.finishTransaction(true);this.removeOverlay();this.box=this.displayBox=null;this.options.onChange?.(null);return result;}
  showArea(area,pending=false){
   this.box=null;this.displayBox=area.actual||area.box;this.overlay(false);
@@ -63,7 +88,7 @@ class ImageAreaEngine{
   }else this.border();this.refresh();
  }
  updateGeneration(stage){if(this.progressLabel)this.progressLabel.textContent=stage;if(this.progressBar)this.progressBar.setAttribute('aria-valuetext',stage+'; точный процент не предоставляется генератором');}
- async place(area,{data,width,height,guard}={}){this.check();if(area.owner!==this.owner)throw Error('Область относится к другой панели.');if(this.guard()!==area.guard)throw Error('Документ изменился после выбора области. Выберите место заново.');const rev=this.revision;this.updateGeneration('Подготовка изображения');const normalized=await AIImageLayout.normalize(data,area.box.w/area.box.h);if(rev!==this.revision||guard&&!guard())throw Error('Размещение отменено или задача больше не закреплена за областью.');await this.preload(normalized.data);if(rev!==this.revision||guard&&!guard())throw Error('Размещение отменено или задача больше не закреплена за областью.');if(this.guard()!==area.guard)throw Error('Документ изменился во время загрузки изображения.');const pos={...area.box},before=new Set(this.images().map(i=>this.id(i)));this.updateGeneration('Размещение в документе');try{this.api.AddImageToPage(normalized.data,pos.page,pos.x,pos.y,pos.w,pos.h,WRAP[area.wrap]);const image=this.images().find(i=>!before.has(this.id(i)));if(!image)throw Error('Р7 не подтвердил вставку изображения.');if(this.options.hideNativeSelection)this.clearNativeSelection();this.removeOverlay();return {page:image.Drawing.PageNum,x:image.Drawing.X,y:image.Drawing.Y,w:image.GetWidth()/36000,h:image.GetHeight()/36000,cropped:normalized.changed,source:{width,height},crop:normalized.crop};}catch(e){e.uncertain=true;throw e;}}
+ async place(area,{data,width,height,guard}={}){this.check();if(area.owner!==this.owner)throw Error('Область относится к другой панели.');if(!this.canPlaceArea(area))throw Error('Исходную область вставки не удалось подтвердить.');const rev=this.revision;this.updateGeneration('Подготовка изображения');const normalized=await AIImageLayout.normalize(data,area.box.w/area.box.h);if(rev!==this.revision||guard&&!guard())throw Error('Размещение отменено или задача больше не закреплена за областью.');await this.preload(normalized.data);if(rev!==this.revision||guard&&!guard())throw Error('Размещение отменено или задача больше не закреплена за областью.');if(!this.canPlaceArea(area))throw Error('Исходную область вставки не удалось подтвердить.');const pos={...area.box},before=new Set(this.images().map(i=>this.id(i)));this.updateGeneration('Размещение в документе');try{this.api.AddImageToPage(normalized.data,pos.page,pos.x,pos.y,pos.w,pos.h,WRAP[area.wrap]);const image=this.images().find(i=>!before.has(this.id(i)));if(!image)throw Error('Р7 не подтвердил вставку изображения.');if(this.options.hideNativeSelection)this.clearNativeSelection();this.removeOverlay();return {page:image.Drawing.PageNum,x:image.Drawing.X,y:image.Drawing.Y,w:image.GetWidth()/36000,h:image.GetHeight()/36000,cropped:normalized.changed,source:{width,height},crop:normalized.crop};}catch(e){e.uncertain=true;throw e;}}
  cancel(notify=true){this.revision++;try{this.finishTransaction();}finally{this.removeOverlay();this.box=this.displayBox=null;this.options.onChange?.(null);if(notify)this.options.onCancel?.();}}
 }
 window.ImageAreaEngine=ImageAreaEngine;

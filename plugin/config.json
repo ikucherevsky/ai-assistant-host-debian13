@@ -1,15 +1,15 @@
 {
-  "name": "AI Assistant Host",
+  "name": "AI Assistant",
   "guid": "asc.{B23577B0-9BD5-45E7-A218-1D2F22057BF4}",
   "version": "0.3.0",
   "baseUrl": "",
   "variations": [
     {
       "description": "AI Assistant Host · GigaCowork",
-      "url": "index.html?v=result-navigation",
+      "url": "index.html?v=panel-lifetime",
       "icons": [
-        "assets/icon.svg",
-        "assets/icon.svg"
+        "assets/icon-designer.png",
+        "assets/icon-designer@2x.png"
       ],
       "isViewer": false,
       "EditorsSupport": [
@@ -33,10 +33,10 @@
     },
     {
       "description": "AI Assistant Host · GigaCowork",
-      "url": "presentation.html?v=on-demand",
+      "url": "presentation.html?v=panel-lifetime",
       "icons": [
-        "assets/icon.svg",
-        "assets/icon.svg"
+        "assets/icon-designer.png",
+        "assets/icon-designer@2x.png"
       ],
       "isViewer": false,
       "EditorsSupport": [

@@ -1,4 +1,4 @@
-import {mkdtemp,writeFile,unlink,rmdir} from 'node:fs/promises';
+import {mkdtemp,writeFile,unlink,rmdir,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {solutionVersion} from './version.mjs';
 import {join} from 'node:path';import {pathToFileURL} from 'node:url';import {homedir} from 'node:os';
@@ -6,7 +6,31 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';import {Streama
 import {createDispatch} from './host-dispatch.mjs';
 import {readAgentImage} from './agent-image.mjs';
 import {resultSchema} from './result-schema.mjs';
-export async function createHostHooks({client,directory},bridge,{schemaModule,listenerSlot={},imageRoots}={}){
+import {dataDirectory} from './runtime-paths.mjs';
+
+async function configuredModel(file) {
+  let raw;
+  try { raw=await readFile(file,'utf8'); }
+  catch(error) { if(error.code==='ENOENT')return undefined; throw error; }
+  let model;
+  try { model=JSON.parse(raw.replace(/^\uFEFF/,'')); } catch {}
+  if(!['providerID','modelID'].every(key=>typeof model?.[key]==='string'&&/^[\w./:-]{1,160}$/.test(model[key]))) {
+    throw Error('В local/host-model.json укажите корректные providerID и modelID');
+  }
+  return {providerID:model.providerID,modelID:model.modelID};
+}
+function providerFailure(error){
+  const {name,data={}}=error??{};
+  const message=typeof data?.message==='string'?data.message:'';
+  const code=Number(data?.statusCode);
+  if(/billing_not_active/i.test(message))return 'Провайдер модели отклонил запрос: биллинг не активен. Проверьте доступ к выбранной модели в GigaCowork.';
+  if(/country, region, or territory not supported/i.test(message))return 'Провайдер модели отклонил запрос (403): регион не поддерживается. Проверьте, какая модель доступна в GigaCowork.';
+  if(name==='ProviderAuthError'||[401,403].includes(code))return 'Провайдер отклонил доступ к модели. Проверьте подключение модели в GigaCowork.';
+  if(code===429||/too many requests|rate.limit/i.test(message))return 'Провайдер модели ограничил число запросов (429). Повторите запрос позже.';
+  if(name==='MessageAbortedError')return 'Выполнение запроса прервано в GigaCowork.';
+  return 'GigaCowork завершил запрос с ошибкой модели. Подробности доступны в служебной сессии AI Assistant · Р7.';
+}
+export async function createHostHooks({client,directory},bridge,{schemaModule,listenerSlot={},imageRoots,modelFile=join(dataDirectory,'host-model.json')}={}){
   let z;if(schemaModule)z=(await import(schemaModule)).z;else{try{z=(await import(pathToFileURL(join(homedir(),'.config/gigatool/node_modules/@opencode-ai/plugin/dist/tool.js')).href)).tool.schema;}catch(_){z=(await import('zod/v4')).z;}}
   async function host(path){const b=await bridge();const r=await fetch(b.url+path,{headers:{Authorization:'Bearer '+b.hostToken},signal:AbortSignal.timeout(4000)});if(!r.ok)throw Object.assign(Error(r.status===401?'Внутреннее подключение AI Assistant Host сброшено. Перезапустите GigaCowork.':'AI Assistant Host недоступен: '+r.status),{status:r.status});return r.json();}
   async function call(binding,name,args={}){
@@ -21,7 +45,14 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
     submit:(b,result)=>call(b,'r7_submit_result',{taskId:b.id,claim:b.claim,result}),
     fail:(b,reason)=>call(b,'r7_fail_task',{taskId:b.id,claim:b.claim,reason}),
     abort:chat=>client?.session?.abort?.({path:{id:chat},query:{directory},signal:AbortSignal.timeout(5000)}),
-    prompt:async(chat,text)=>{const r=await client.session.promptAsync({path:{id:chat},query:{directory},body:{parts:[{type:'text',text}]},signal:AbortSignal.timeout(5000)});if(r.response&&!r.response.ok)throw Error('Чат не принял задачу');}
+    prompt:async(chat,text)=>{
+      const model=await configuredModel(modelFile);
+      const r=await client.session.promptAsync({
+        path:{id:chat},query:{directory},body:{parts:[{type:'text',text}],...(model?{model}:{})},
+        signal:AbortSignal.timeout(5000)
+      });
+      if(r.response&&!r.response.ok)throw Error('Чат не принял задачу');
+    }
   });
 
   const workspace={};
@@ -71,7 +102,12 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
   const hooks={
     listenAutomatically,
     dispose:async()=>{disposed=true;await stop(listenerSlot.chatId);dispatch.close();await Promise.all([...imageSources].map(([folder,{file}])=>releaseImage(folder,file)));},
-    event:async({event})=>{if(event.type==='session.deleted')await stop(event.properties.info.id);},
+    event:async({event})=>{
+      if(event.type==='session.deleted')await stop(event.properties.info.id);
+      if(event.type==='session.error'&&event.properties?.sessionID&&event.properties.error){
+        await dispatch.failActiveSession(event.properties.sessionID,providerFailure(event.properties.error)).catch(()=>{});
+      }
+    },
     tool:{
       r7_ai_host_listen:{description:'Активировать автоматический приём задач из нового плагина AI Assistant Р7 в этом чате. После активации заверши ответ: Ожидаю задачи AI Assistant.',args:{},async execute(_,ctx){try{return JSON.stringify(await listen(ctx.sessionID));}catch(e){return JSON.stringify({error:e.message});}}},
       r7_ai_host_stop:{description:'Остановить автоматический приём задач AI Assistant в этом чате.',args:{},async execute(_,ctx){await stop(ctx.sessionID);return JSON.stringify({ok:true});}},

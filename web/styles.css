@@ -2,6 +2,7 @@
 * { box-sizing: border-box; }
 main { width: min(720px, 100%); padding: 24px 16px; margin: auto; }
 h1 { margin: 0; line-height: 1.15; }
+.app-icon { display: inline-block; margin: 0 10px 0 0; vertical-align: -.14em; }
 h2 { margin-top: 0; }
 .card { margin-top: 16px; padding: 16px; background: #fff; border: 1px solid #d9deeb; border-radius: 12px; }
 label { display: block; margin-bottom: 12px; font-weight: 600; }
@@ -14,3 +15,11 @@ button + span { margin-left: 8px; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 img { display: block; max-width: 100%; margin-bottom: 12px; }
 [hidden] { display: none !important; }
+.compare-filter { display: flex; align-items: center; gap: 5px; margin-block: 14px 8px; }
+.compare-filter input { width: auto; }
+.ai-compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 6px; }
+.ai-compare-grid > strong, .ai-compare-cell { padding: 6px 8px; background: #f2f4f9; overflow-wrap: anywhere; }
+.ai-compare-cell { white-space: pre-wrap; }
+.ai-compare-cell mark[data-side="before"] { background: #fce8e8; color: #662027; }
+.ai-compare-cell mark[data-side="after"] { background: #e0f5e8; color: #17432d; }
+.ai-compare-limit { grid-column: 1 / -1; }

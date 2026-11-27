@@ -55,19 +55,30 @@ test('web QA requires a secret, completes a real MCP round trip and exports DOCX
 test('Debian plugin entry opens a service session and delivers the result automatically', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'debian-host-test-'));
   const codeFile = join(directory, 'qa-code'), code = randomUUID();
+  const model = { providerID: 'deepseek', modelID: 'deepseek-v4.1-flash' };
   await writeFile(codeFile, code, { mode: 0o600 });
+  await writeFile(join(directory, 'host-model.json'), JSON.stringify(model));
   const probe = createServer();
   probe.listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const { port } = probe.address();
   await new Promise(resolve => probe.close(resolve));
   const url = 'http://127.0.0.1:' + port;
-  let hooks, created = 0;
+  let hooks, created = 0, failNext = true;
+  const requestedModels = [];
   const sessionID = 'automatic-debian-test';
   try {
     hooks = await createDebianQaPlugin({ codeFile, port }).server({ directory, client: { session: {
       async create() { created++; return { data: { id: sessionID } }; },
-      async promptAsync() {
+      async promptAsync({ body }) {
+        requestedModels.push(body.model);
+        if (failNext) {
+          failNext = false;
+          await hooks.event({ event: { type: 'session.error', properties: {
+            sessionID, error: { name: 'UnknownError', data: { message: '{"error":{"code":"billing_not_active"}}' } }
+          } } });
+          return { response: { ok: true } };
+        }
         const task = JSON.parse(await hooks.tool.r7_ai_host_get_task.execute({}, { sessionID }));
         const receipt = JSON.parse(await hooks.tool.r7_ai_host_submit_result.execute({
           taskId: task.id, result: { kind: 'text', text: 'Из детского зала забрали 8 книг.' }
@@ -81,19 +92,26 @@ test('Debian plugin entry opens a service session and delivers the result automa
     const { pluginToken } = await response.json();
     assert.ok(pluginToken);
     headers.Authorization = 'Bearer ' + pluginToken;
-    const post = await fetch(url + '/tasks', { method: 'POST', headers, body: JSON.stringify({
-      scenario: 'questions', scope: 'document', text: 'Детский зал: 8 книг.', prompt: 'Сколько?'
-    }) });
-    assert.equal(post.status, 200);
-    const { id } = await post.json();
-    let task;
-    for (let i = 0; i < 70; i++) {
-      task = await (await fetch(url + '/tasks/' + id, { headers })).json();
-      if (task.state === 'ready') break;
-      await wait(100);
+    async function runTask(){
+      const post = await fetch(url + '/tasks', { method: 'POST', headers, body: JSON.stringify({
+        scenario: 'questions', scope: 'document', text: 'Детский зал: 8 книг.', prompt: 'Сколько?'
+      }) });
+      assert.equal(post.status, 200);
+      const { id } = await post.json();
+      for (let i = 0; i < 70; i++) {
+        const task = await (await fetch(url + '/tasks/' + id, { headers })).json();
+        if (['ready','failed'].includes(task.state)) return task;
+        await wait(100);
+      }
+      assert.fail('Задача не завершилась');
     }
+    const failed = await runTask();
+    assert.equal(failed.state, 'failed');
+    assert.match(failed.error, /биллинг не активен/);
+    const task = await runTask();
     assert.equal(task.state, 'ready');
     assert.equal(created, 1);
+    assert.deepEqual(requestedModels, [model, model]);
     assert.match(task.result.text, /8 книг/);
   } finally {
     await hooks?.dispose();

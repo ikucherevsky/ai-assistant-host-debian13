@@ -27,6 +27,17 @@ export function createDispatch({pending,claim,status,progress,submit,fail,prompt
     async progress(chatId,id,message){return progress(binding(chatId,id),message);},
     async submit(chatId,id,result){const previous=completed.get(receiptKey(chatId,id));if(previous){if(previous.hash!==fingerprint(result))throw Error('Задача '+id+' уже доставлена в панель. Изменённый ответ не заменяет принятый результат; отправьте новую задачу из Р7.');return {...previous.receipt,alreadyDelivered:true,listenerActive:listener===chatId};}const b=binding(chatId,id);if(submitting.has(b))throw Error('Этот результат уже отправляется. Дождитесь подтверждения перед повтором.');submitting.add(b);try{let r;try{r=await submit(b,result);}catch(e){let remote;try{remote=await status(b);}catch(_){}if(!remote?.delivery||remote.submissionHash!==fingerprint(result))throw e;r=remote.delivery;}const receipt={...r,ok:true,taskId:id,documentTitle:b.documentTitle||b.title,state:r.state||'ready',delivered:true,listenerActive:listener===chatId,resultKind:result.kind,resultCharacters:result.kind==='text'?result.text.length:undefined};remember(chatId,id,fingerprint(result),receipt);if(bindings.get(chatId)===b)bindings.delete(chatId);if(active===b)active=null;return receipt;}finally{submitting.delete(b);}},
     async fail(chatId,id,reason){const b=binding(chatId,id),r=await fail(b,reason);bindings.delete(chatId);active=null;return r;},
+    async failActiveSession(chatId,reason){
+      const b=bindings.get(chatId);
+      if(!b||active!==b||submitting.has(b))return;
+      submitting.add(b);
+      try{await fail(b,reason);}
+      finally{
+        submitting.delete(b);
+        if(bindings.get(chatId)===b)bindings.delete(chatId);
+        if(active===b)active=null;
+      }
+    },
     tick,binding,close(){stopped=true;clearTimeout(timer);bindings.clear();completed.clear();listener=null;active=null;}
   };
 }

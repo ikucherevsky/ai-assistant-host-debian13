@@ -151,7 +151,7 @@
   $('style').addEventListener('change',()=>{syncCustomStyle();render();});
   $('customStyle').addEventListener('input',render);
   $('scope').addEventListener('change',()=>{render();refreshSelection();});
-  Asc.plugin.init=function(){window.__AI_READY__=true;refreshSelection();state.selectionTimer=setInterval(refreshSelection,1000);};Asc.plugin.button=function(){disconnect();Asc.plugin.executeCommand('close','');};window.addEventListener('beforeunload',()=>{clearInterval(state.selectionTimer);if(state.session)fetch(base+'/session',{method:'DELETE',headers:{Authorization:'Bearer '+state.session.pluginToken},keepalive:true}).catch(()=>{});});
+  Asc.plugin.init=function(){window.__AI_READY__=true;refreshSelection();state.selectionTimer=setInterval(refreshSelection,1000);};Asc.plugin.button=function(){disconnect();Asc.plugin.executeCommand('close','');};window.addEventListener('pagehide',()=>{clearInterval(state.selectionTimer);clearInterval(state.heartbeat);clearTimeout(state.timer);if(state.session)fetch(base+'/session',{method:'DELETE',headers:{Authorization:'Bearer '+state.session.pluginToken},keepalive:true}).catch(()=>{});});
   async function markImageApplied(task){task.state='applied';remember(task,R7Native.checkpoint());try{await json('/tasks/'+task.id+'/applied',{});}catch(_){status('Изображение вставлено. Подтверждение GigaCowork не доставлено; не повторяйте вставку.');}}
   window.AIAssistant={status,render,refreshSelection,markImageApplied,copy:copyPreparedResult,showHistory,state,tab,send,pair,poll,apply,disconnect,dimensions};
 })();

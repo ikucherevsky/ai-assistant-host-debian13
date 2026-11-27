@@ -1,8 +1,8 @@
 (function(){'use strict';
-  let task=null,page=null,zoom=null,signature='',layout=null,settings=null,section=0,orientation='document',generation=0,comparing=false;
+  let task=null,page=null,zoom=null,signature='',layout=null,settings=null,section=0,orientation='document',generation=0,comparing=false,comparison=null;
   let doc=document;try{if(parent.document.getElementById('current-plugin-box'))doc=parent.document;}catch(_){}
   const node=(tag,text,cls)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
-  const link=node('link');link.rel='stylesheet';link.href=new URL('preview.css?v=bug-review-2',location.href).href;
+  const link=node('link');link.rel='stylesheet';link.href=new URL('preview.css?v=sentence-compare',location.href).href;
   const cssReady=new Promise(resolve=>{link.onload=resolve;link.onerror=resolve;});doc.head.append(link);
   const dialog=node('dialog',undefined,'ai-result-dialog');dialog.setAttribute('aria-label','Предпросмотр результата');
   const head=node('div',undefined,'ai-preview-head'),close=node('button','Закрыть ×'),compare=node('button','Сравнить'),headActions=node('div',undefined,'ai-preview-head-actions');
@@ -13,8 +13,13 @@
   controls.append(format,sectionSelect,node('span','Ориентация макета:'),orient);
   const crumbs=node('div',undefined,'ai-preview-crumbs'),body=node('div',undefined,'ai-preview-body'),actions=node('div',undefined,'ai-preview-actions');
   const note=node('div','Размер и поля взяты из исходного документа. Ориентация изменяется только в предпросмотре. Разбиение на страницы — расчётный макет.','ai-preview-note');
+  const comparisonControls=node('div',undefined,'ai-compare-controls'),filterLabel=node('label'),onlyChanges=node('input');
+  onlyChanges.type='checkbox';
+  filterLabel.append(onlyChanges,doc.createTextNode('Скрыть совпадающие предложения'));
+  comparisonControls.append(filterLabel);comparisonControls.hidden=true;
+  onlyChanges.onchange=()=>{showComparison();body.scrollTop=0;};
   const review=node('details',undefined,'ai-preview-review'),reviewTitle=node('summary','Обоснование структуры'),reviewList=node('ul');review.append(reviewTitle,reviewList);review.hidden=true;
-  dialog.append(head,controls,crumbs,review,body,note,actions);doc.body.append(dialog);
+  dialog.append(head,controls,crumbs,review,comparisonControls,body,note,actions);doc.body.append(dialog);
   function syncTheme(){dialog.dataset.editorTheme=document.documentElement.dataset.editorTheme||'light';}
   document.addEventListener('ai-editor-theme',syncTheme);syncTheme();
   function syncReview(){reviewList.replaceChildren();review.hidden=!task.result.semanticReview;if(review.hidden)return;for(const [key,label] of [['headings','Заголовки'],['bullets','Буллеты'],['tables','Таблицы']]){const d=task.result.semanticReview[key];if(d)reviewList.append(node('li',label+': '+(d.applied?'применены. ':'не добавлены. ')+d.reason));}}
@@ -49,12 +54,21 @@
     crumbs.querySelector('[data-slide-step="'+direction+'"]')?.focus({preventScroll:true});
   }
   function showComparison() {
-    body.replaceChildren(renderPreviewComparison(doc,task.text,task.result.text));
-    note.textContent='Красным отмечен исходный текст, зелёным — его обновлённая версия.';
+    comparison??=createPreviewComparison(task.text,task.result.text);
+    body.replaceChildren(renderPreviewComparison(doc,comparison,onlyChanges.checked));
+    note.textContent='Слева выделены заменённые или удалённые фразы, справа — новые формулировки.';
   }
   const canCompare=()=>task?.scenario==='style'&&task.result.kind==='text'&&typeof task.text==='string'&&!!task.text.trim();
-  compare.onclick=()=>{comparing=!comparing;dialog.classList.toggle('ai-comparing',comparing);compare.textContent=comparing?'К предпросмотру':'Сравнить';if(comparing)showComparison();else render();};
-  function syncActions(){actions.replaceChildren();for(const id of ['imageChooseReady','insert','replace','save','open','copy','copyImage']){const original=document.getElementById(id);if(!original||original.hidden||id==='imageChooseReady'&&task.result.kind!=='image'||id==='insert'&&task.result.kind!=='formatted'||id==='copy'&&task.result.kind==='slides')continue;const b=node('button');b.append(...[...original.childNodes].map(n=>n.cloneNode(true)));if(id==='open'&&task.result.kind==='slides'){b.textContent='Открыть PPTX для копирования слайдов';b.title='В открытой презентации выделите миниатюры слайдов и скопируйте их в другую презентацию.';}b.disabled=original.disabled||!settings;b.dataset.action=id;b.onclick=async event=>{if(id==='copy'){b.disabled=true;try{await AIAssistant.copy();syncActions();}catch(error){note.textContent=error.message;b.disabled=false;}return;}dialog.close();if(id==='save')await original.onclick(event);else original.click();};actions.append(b);}}
+  compare.onclick=()=>{
+    comparing=!comparing;comparisonControls.hidden=!comparing;
+    dialog.classList.toggle('ai-comparing',comparing);
+    const title=comparing?'Сравнение стиля':'Предпросмотр результата';
+    head.firstElementChild.textContent=title;
+    dialog.setAttribute('aria-label',title);
+    compare.textContent=comparing?'К предпросмотру':'Сравнить';
+    render();body.scrollTop=0;
+  };
+  function syncActions(){actions.replaceChildren();for(const id of (comparing?['replace']:['imageChooseReady','insert','replace','save','open','copy','copyImage'])){const original=document.getElementById(id);if(!original||original.hidden||id==='imageChooseReady'&&task.result.kind!=='image'||id==='insert'&&task.result.kind!=='formatted'||id==='copy'&&task.result.kind==='slides')continue;const b=node('button');b.append(...[...original.childNodes].map(n=>n.cloneNode(true)));if(id==='open'&&task.result.kind==='slides'){b.textContent='Открыть PPTX для копирования слайдов';b.title='В открытой презентации выделите миниатюры слайдов и скопируйте их в другую презентацию.';}b.disabled=original.disabled||!settings;b.dataset.action=id;b.onclick=async event=>{if(id==='copy'){b.disabled=true;try{await AIAssistant.copy();syncActions();}catch(error){note.textContent=error.message;b.disabled=false;}return;}dialog.close();if(id==='save')await original.onclick(event);else original.click();};actions.append(b);}}
   function render(){observer.disconnect();if(!settings)return;if(comparing){showComparison();syncActions();return;}note.textContent=previewNote();try{layout=paginate();}catch(e){dialog.querySelectorAll(".ai-measure").forEach(e=>e.remove());body.textContent=e.message;syncActions();return;}body.replaceChildren();crumbs.replaceChildren();if(page!==null&&!layout[page])page=Math.max(0,layout.length-1);
     if(task.result.kind!=='slides'||page!==null){
       const all=node('button',task.result.kind==='slides'?'Все слайды':'Все страницы');
@@ -101,7 +115,8 @@
   }
   function previewNote(){return task.result.kind==='formatted'&&task.scope==='selection'?'Предпросмотр выделенного текста. Для оформления остальных заголовков выберите «Весь текст».':'Размер и поля взяты из исходного документа. Ориентация изменяется только в предпросмотре. Разбиение на страницы — расчётный макет.';}
   async function open(){if(!task?.result)return;
-    comparing=false;dialog.classList.remove('ai-comparing');compare.textContent='Сравнить';compare.hidden=true;
+    comparing=false;comparison=null;onlyChanges.checked=false;comparisonControls.hidden=true;
+    dialog.classList.remove('ai-comparing');compare.textContent='Сравнить';compare.hidden=true;
     const quick=task.result.kind==='image';
     dialog.classList.toggle('ai-image-preview',quick);
     head.firstElementChild.textContent=quick?'Быстрый просмотр':'Предпросмотр результата';
@@ -124,7 +139,7 @@
   dialog.addEventListener('keydown',event=>{if(!settings||task.result.kind!=='slides'||page===null||event.target.tagName==='SELECT'||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();moveSlide(event.key==='ArrowLeft'?-1:1);});
   dialog.addEventListener('cancel',event=>{if(comparing){event.preventDefault();compare.click();}else if(zoom!==null){event.preventDefault();zoom=null;render();}else if(page!==null){event.preventDefault();page=null;render();}});
   document.getElementById('previewOpen').onclick=open;
-  window.AIPreview={exportPage:()=>settings?geometry():null,open,hide(){generation++;if(dialog.open)dialog.close();},update(t){task=t;const key=t.id+':'+t.state;if(signature!==key){signature=key;if(dialog.open&&settings&&t.result.kind!=='image')render();}if(dialog.open){if(t.result.kind==='image')renderImage();else syncActions();}},dialog,view:()=>({page,block:zoom,orientation,sections:settings?.sections,pages:layout}),dispose(){observer.disconnect();dialog.remove();link.remove();}};
+  window.AIPreview={exportPage:()=>settings?geometry():null,open,hide(){generation++;if(dialog.open)dialog.close();},update(t){task=t;const key=t.id+':'+t.state;if(signature!==key){signature=key;comparison=null;if(dialog.open&&settings&&t.result.kind!=='image')render();}if(dialog.open){if(t.result.kind==='image')renderImage();else syncActions();}},dialog,view:()=>({page,block:zoom,orientation,sections:settings?.sections,pages:layout}),dispose(){observer.disconnect();dialog.remove();link.remove();}};
   window.addEventListener('beforeunload',()=>window.AIPreview.dispose());
 })();
 

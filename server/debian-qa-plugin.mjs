@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createGigaCoworkPlugin } from './embedded-plugin.mjs';
 
 const config = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'r7-ai-assistant-host', 'qa-code');
@@ -14,7 +14,8 @@ export function createDebianQaPlugin({ codeFile = config, port = 47849 } = {}) {
       }
       const qaCode = (await readFile(codeFile, 'utf8')).trim();
       if (!/^[A-Za-z0-9_-]{16,128}$/.test(qaCode)) throw Error('В qa-code нужен код из 16–128 букв, цифр, дефисов или подчёркиваний');
-      return createGigaCoworkPlugin({ port, qaCode }).server(context, options);
+      const modelFile = join(dirname(codeFile), 'host-model.json');
+      return createGigaCoworkPlugin({ port, qaCode }).server(context, { ...options, modelFile });
     }
   };
 }

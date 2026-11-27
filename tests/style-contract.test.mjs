@@ -1,5 +1,43 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import {mkdtemp,rm,writeFile} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {Store} from '../server/store.mjs';import {formatContract} from '../server/result-schema.mjs';import {start} from '../server/main.mjs';import {createHostHooks} from '../server/host-tools.mjs';
+test('ошибка провайдера завершает только задачу нужной сессии и освобождает очередь',async()=>{
+  const app=await start({port:0}),folder=await mkdtemp(join(tmpdir(),'r7-model-test-'));let hooks;
+  try{
+    const modelFile=join(folder,'host-model.json'),model={providerID:'deepseek',modelID:'deepseek-v4.1-flash'},prompts=[];
+    await writeFile(modelFile,JSON.stringify(model));
+    hooks=await createHostHooks({directory:folder,client:{session:{promptAsync:async request=>{
+      prompts.push(request.body.model);
+      return {response:{ok:true}};
+    }}}},()=>app,{modelFile});
+    const ctx={sessionID:'provider-error-chat'};
+    const session=app.store.pair({panelId:randomUUID(),title:'Проверка ошибки модели'});
+    const input={scenario:'summary',scope:'document',text:'Синтетический источник'};
+    const first=app.store.task(session,input);
+    await hooks.tool.r7_ai_host_listen.execute({},ctx);
+    async function waitFor(id){
+      for(let i=0;i<50;i++){
+        if(JSON.parse(await hooks.tool.r7_ai_host_get_task.execute({},ctx)).id===id)return;
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      assert.fail('Задача не назначена служебной сессии');
+    }
+    const error={name:'UnknownError',data:{message:'{"error":{"code":"billing_not_active"}}'}};
+    const notify=sessionID=>hooks.event({event:{type:'session.error',properties:{sessionID,error}}});
+    await waitFor(first.id);
+    await notify('other-chat');
+    assert.equal(first.state,'working');
+    await notify(ctx.sessionID);
+    assert.equal(first.state,'failed');
+    assert.match(first.error,/биллинг не активен/);
+    const second=app.store.task(session,input);
+    await waitFor(second.id);
+    const result=JSON.parse(await hooks.tool.r7_ai_host_submit_result.execute({
+      taskId:second.id,result:{kind:'text',text:'Готовый вывод'}
+    },ctx));
+    assert.equal(result.delivered,true);
+    assert.deepEqual(prompts,[model,model]);
+  }finally{await hooks?.dispose();await app.close();await rm(folder,{recursive:true});}
+});
 test('style имеет текстовый контракт; другой тип и короткая заглушка не завершают задачу',()=>{
   const store=new Store(),s=store.pair({panelId:randomUUID(),title:'Документ стиля'}),text='Факты сохраняются при смене манеры изложения. '.repeat(150),t=store.task(s,{scenario:'style',scope:'document',text,style:'official'});store.claim(s,t.id);
   assert.equal(formatContract(t).expectedKind,'text');assert.match(formatContract(t).instructions,/ПОЛНЫМ/);

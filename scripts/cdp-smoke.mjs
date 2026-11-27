@@ -67,6 +67,7 @@ try {
     return result.result.value;
   }
   await until(() => evaluate("Boolean(document.querySelector('#pair')?.onclick)"));
+  await until(() => evaluate("document.querySelector('.app-icon')?.naturalWidth === 64"));
   await evaluate(`document.querySelector('#code').value=${JSON.stringify(app.code)};document.querySelector('#pair').click()`);
   await until(() => evaluate("!document.querySelector('#send').disabled"));
   for (const [scenario, text] of [['questions','8 книг'],['summary','районной библиотеке'],['style','Тестовый вариант'],['presentation','Книжный обмен'],['format','14'],['image',null]]) {
@@ -79,6 +80,13 @@ try {
     await until(() => evaluate("!document.querySelector('#output').hidden"));
     if (text) assert.ok((await evaluate("document.querySelector('#result').textContent")).includes(text), scenario);
     else assert.ok((await evaluate("document.querySelector('#image').src")).startsWith('data:image/png'));
+    assert.equal(await evaluate("document.querySelector('#compare').hidden"), scenario !== 'style');
+    if (scenario === 'style') {
+      const cells = await evaluate("document.querySelector('#compare').click();document.querySelectorAll('.ai-compare-cell').length");
+      assert.ok(cells > 2);
+      const filtered = await evaluate("document.querySelector('#onlyChanges').click();document.querySelectorAll('.ai-compare-cell').length");
+      assert.ok(filtered > 0 && filtered < cells);
+    }
   }
   console.log('CDP: web → HTTP Host → MCP → web, 6 сценариев.');
 } finally {
