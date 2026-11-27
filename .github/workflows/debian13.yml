@@ -1,0 +1,20 @@
+name: Debian 13
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    container: node:22-trixie
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify runtime
+        run: |
+          . /etc/os-release
+          test "$ID" = debian
+          test "$VERSION_ID" = 13
+          cat /etc/debian_version
+          node --version
+      - run: npm ci --no-audit --no-fund
+      - run: npm test

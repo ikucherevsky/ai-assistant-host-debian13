@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Assistant Host — тестовый стенд</title>
+<link rel="stylesheet" href="styles.css">
+<script defer src="format-model.js"></script>
+<script defer src="app.js"></script>
+<main>
+  <h1>Тест AI Assistant Host</h1>
+  <p>Отправьте тестовые данные в Host и проверьте результат MCP.</p>
+  <section class="card" aria-label="Подключение">
+    <label>Код подключения <input id="code" type="password" autocomplete="off"></label>
+    <button id="pair" type="button">Подключить</button>
+    <span id="connection" role="status">Нет подключения</span>
+  </section>
+  <section class="card">
+    <label>Сценарий <select id="scenario">
+      <option value="questions">Вопросы по тексту</option><option value="summary">Суммаризация</option>
+      <option value="style">Дружелюбный стиль</option><option value="presentation">Презентация</option>
+      <option value="format">Форматирование</option><option value="image">Изображение</option>
+    </select></label>
+    <label>Исходный текст <textarea id="source" rows="4" maxlength="250000">Библиотека провела обмен книгами. Участники принесли 30 книг и забрали 22. Из них 8 книг забрали в детском зале.</textarea></label>
+    <label>Запрос <textarea id="prompt" rows="2" maxlength="8000">Сколько книг забрали в детском зале?</textarea></label>
+    <button id="send" type="button" disabled>Запустить</button>
+    <button id="cancel" type="button" hidden>Отменить</button>
+    <p id="status" role="status"></p>
+  </section>
+  <section class="card" id="output" hidden>
+    <h2>Результат</h2>
+    <pre id="result"></pre>
+    <img id="image" hidden alt="Результат генерации">
+    <button id="download" type="button">Скачать результат</button>
+  </section>
+</main>
+</html>

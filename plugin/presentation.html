@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:47847 http://127.0.0.1:47848; object-src 'none'; base-uri 'none'">
+<title>AI Assistant</title>
+<link rel="stylesheet" href="styles.css?v=slides">
+<script src="assets/plugins.js"></script><script defer src="on-demand.js"></script>
+<script defer src="format-model.js"></script>
+<script defer src="presentation-native.js"></script>
+<script defer src="presentation-panel.js?v=on-demand"></script>
+<script defer src="editor-theme.js"></script>
+</head><body>
+<header><img src="assets/icon.svg" alt=""><strong>AI Assistant</strong></header>
+<section class="connection-bar" aria-label="Подключение">
+  <div class="connection-row">
+    <button id="pair" type="button" hidden>Подключить</button>
+    <button id="send" type="button" class="primary" disabled>Запустить</button>
+    <button id="cancel" type="button" hidden>Отменить задачу</button>
+  </div>
+  <div class="connection-status-row"><span id="connection" role="status">Не подключено</span></div>
+</section>
+<div class="scenario-strip presentation-scenarios">
+  <nav aria-label="Сценарии">
+    <button type="button" data-scenario="format" class="active" aria-pressed="true">Форматирование</button>
+    <button type="button" data-scenario="image" aria-pressed="false">Изображение</button>
+  </nav>
+</div>
+<main>
+  <h1 id="heading">Форматирование текста</h1>
+  <p id="hint">Опишите, как оформить текст в выделении или во всей презентации.</p>
+  <label id="scopeLabel">Область
+    <select id="scope"><option value="document">Вся презентация</option><option value="selection">Выделенный текст</option></select>
+  </label>
+  <label><span id="promptLabel">Как оформить текст</span><textarea id="prompt" rows="4" maxlength="4000" required></textarea></label>
+  <label id="ratioLabel" hidden>Пропорции изображения
+    <select id="ratio"><option value="16:9">16:9 — широкое</option><option value="4:3">4:3 — стандартное</option><option value="1:1">1:1 — квадрат</option><option value="9:16">9:16 — вертикальное</option></select>
+  </label>
+  <section id="resultPanel" hidden>
+    <div class="result-heading"><h2>Результат</h2><button id="refine" type="button" hidden>Уточнить</button></div>
+    <pre id="result"></pre>
+    <img id="imagePreview" hidden alt="Сгенерированная иллюстрация">
+  </section>
+</main>
+<p id="status" role="status" aria-live="polite">Подключение начнётся при первом запуске.</p>
+<footer id="actionDock" hidden><div class="actions"><button id="insert" type="button">Применить</button></div></footer>
+</body></html>
