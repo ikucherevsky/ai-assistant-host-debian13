@@ -58,10 +58,12 @@ export class Store {
   progress(s,id,claim,message){const t=this.active(s,id,claim);if(typeof message!=='string'||message.length>2000)throw Error('Некорректный комментарий');t.progress.push({at:this.now(),message});t.progress=t.progress.slice(-30);return t;}
   submit(s,id,claim,result){const t=this.find(s,id),hash=fingerprint(result);if(['ready','applied'].includes(t.state)&&equal(t.claim,claim)){if(t.submissionHash===hash)return t;throw Error('Задача уже доставлена. Изменённый ответ не заменяет принятый результат; отправьте новую задачу из Р7.');}this.active(s,id,claim);
     const bodyFields=t.formatting?.presentation===true?Object.keys(result?.profile?.body??{}):undefined;
+    const profilePatch=t.formatting?.preserve&&result?.kind==='formatted'?result.profile??{}:undefined;
     if(t.scenario==='format'&&result?.kind==='formatted')result=completeFormat(result,t.formatting.profile);
     validateResult(t,result);
     if(t.scenario==='format'){const same=JSON.stringify(result.blocks)===JSON.stringify(t.formatting.sourceBlocks);if(!same&&!t.formatting.allowStructure)throw Error('В этом режиме разрешено только оформление без перестройки текста');t.formatting.purpose=same?'style':'structure';}
     if(bodyFields)t.bodyFields=bodyFields;
+    if(profilePatch)t.formatting.profilePatch=structuredClone(profilePatch);
     t.result=result;t.submissionHash=hash;t.state='ready';return t;
   }
   cancel(s,id){const t=this.find(s,id);if(['queued','working','ready'].includes(t.state)){t.state='cancelled';t.result=null;}return t;}
@@ -84,6 +86,20 @@ function completeFormat(result,base){
 }
 export function validateResult(task,r){
   if(!r||typeof r!=='object')throw Error('Пустой результат');
+  if(r.presentationStyles!==undefined){
+    const groups=task.scope==='selection'?['all']:['all','titles','body'];
+    const fields=task.scope==='selection'?['font','size','color']:['font','size','color','align'];
+    const plan=r.presentationStyles;
+    if(task.formatting?.presentation!==true||!plan||Array.isArray(plan)||typeof plan!=='object'||
+       !Object.keys(plan).length||Object.entries(plan).some(([group,style])=>!groups.includes(group)||
+         !style||Array.isArray(style)||typeof style!=='object'||!Object.keys(style).length||
+         Object.keys(style).some(field=>!fields.includes(field)))){
+      throw Error('Некорректный план оформления презентации');
+    }
+    for(const style of Object.values(plan)){
+      Format.validateProfile({...r.profile,body:{...r.profile.body,...style}});
+    }
+  }
   if(task.scenario==='format'){
     if(r.kind!=='formatted')throw Error('Ожидается структурированный результат оформления');
     Format.validateProfile(r.profile);Format.validateBlocks(r.blocks,task.formatting?.protectedIds||[]);validateSemanticResult(task,r);

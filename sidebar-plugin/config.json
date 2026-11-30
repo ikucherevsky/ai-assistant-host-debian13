@@ -11,7 +11,8 @@
         "../{B23577B0-9BD5-45E7-A218-1D2F22057BF4}/assets/icon-designer.png"
       ],
       "EditorsSupport": [
-        "word"
+        "word",
+        "slide"
       ],
       "isSystem": true,
       "isVisual": false,

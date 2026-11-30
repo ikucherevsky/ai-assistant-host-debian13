@@ -1,6 +1,20 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import JSZip from 'jszip';
 import '../plugin/format-model.js';import {Store} from '../server/store.mjs';import {makeDocx} from '../server/docx.mjs';import {start} from '../server/main.mjs';
 const F=globalThis.AIFormat;
+test('presentation styles preserve independent title and body options', () => {
+  const store = new Store(), session = store.pair({panelId:randomUUID(),title:'Слайды'});
+  const text = 'Заголовок\nНадпись';
+  const blocks = [{type:'paragraph',text}];
+  const formatting = {presentation:true,profile:F.profile(),sourceBlocks:blocks,protectedIds:[],allowStructure:false,purpose:'style'};
+  const task = store.task(session,{scenario:'format',scope:'document',text,formatting});
+  store.claim(session,task.id);
+  const presentationStyles = {titles:{color:'#0000ff',size:24},body:{color:'#008000',size:12}};
+  assert.throws(() => store.submit(session,task.id,task.claim,{kind:'formatted',blocks,presentationStyles:{titles:{size:0}}}));
+  assert.deepEqual(store.submit(session,task.id,task.claim,{kind:'formatted',blocks,presentationStyles}).result.presentationStyles,presentationStyles);
+  const selection = store.task(session,{scenario:'format',scope:'selection',text,formatting});
+  store.claim(session,selection.id);
+  assert.throws(() => store.submit(session,selection.id,selection.claim,{kind:'formatted',blocks,presentationStyles}),/Некорректный план/);
+});
 test('DOCX содержит текст, девять уровней заголовков, нумерацию и таблицу',async()=>{
   const profile=F.profile('academic','forest');profile.numbering='decimal';profile.headings[0].underline=true;
   const bytes=await makeDocx({kind:'formatted',profile,blocks:[{type:'heading',level:1,text:'Отчёт'},{type:'heading',level:9,text:'Подраздел'},{type:'bullet',text:'Первый пункт'},{type:'table',rows:[['Срок','Статус'],['Ноябрь','Готово']]}]},{widthMm:297,heightMm:420});

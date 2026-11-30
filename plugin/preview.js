@@ -1,25 +1,38 @@
 (function(){'use strict';
-  let task=null,page=null,zoom=null,signature='',layout=null,settings=null,section=0,orientation='document',generation=0,comparing=false,comparison=null;
+  let task=null,page=null,zoom=null,signature='',layout=null,settings=null,section=0,orientation='document',generation=0,comparing=false,comparison=null,pageLayout=false;
   let doc=document;try{if(parent.document.getElementById('current-plugin-box'))doc=parent.document;}catch(_){}
   const node=(tag,text,cls)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
-  const link=node('link');link.rel='stylesheet';link.href=new URL('preview.css?v=sentence-compare',location.href).href;
+  const link=node('link');link.rel='stylesheet';link.href=new URL('preview.css?v=word-design',location.href).href;
   const cssReady=new Promise(resolve=>{link.onload=resolve;link.onerror=resolve;});doc.head.append(link);
-  const dialog=node('dialog',undefined,'ai-result-dialog');dialog.setAttribute('aria-label','Предпросмотр результата');
-  const head=node('div',undefined,'ai-preview-head'),close=node('button','Закрыть ×'),compare=node('button','Сравнить'),headActions=node('div',undefined,'ai-preview-head-actions');
-  headActions.append(compare,close);head.append(node('strong','Предпросмотр результата'),headActions);close.onclick=()=>dialog.close();compare.hidden=true;
+  const previewTitle='Быстрый просмотр';
+  const dialog=node('dialog',undefined,'ai-result-dialog ai-word-preview');dialog.setAttribute('aria-label',previewTitle);
+  const head=node('div',undefined,'ai-preview-head'),close=node('button','×','ai-preview-close'),compare=node('button','Сравнить'),headActions=node('div',undefined,'ai-preview-head-actions');
+  close.setAttribute('aria-label','Закрыть');
+  headActions.append(compare,close);head.append(node('strong',previewTitle),headActions);close.onclick=()=>dialog.close();compare.hidden=true;
   const controls=node('div',undefined,'ai-preview-controls'),format=node('span','Формат из документа','ai-preview-format'),sectionSelect=node('select'),orient=node('select');
   sectionSelect.setAttribute('aria-label','Раздел исходного документа');orient.setAttribute('aria-label','Ориентация страниц предпросмотра');
   for(const [value,label] of [['document','Как в документе'],['portrait','Книжная'],['landscape','Альбомная']]){const o=node('option',label);o.value=value;orient.append(o);}
   controls.append(format,sectionSelect,node('span','Ориентация макета:'),orient);
   const crumbs=node('div',undefined,'ai-preview-crumbs'),body=node('div',undefined,'ai-preview-body'),actions=node('div',undefined,'ai-preview-actions');
   const note=node('div','Размер и поля взяты из исходного документа. Ориентация изменяется только в предпросмотре. Разбиение на страницы — расчётный макет.','ai-preview-note');
+  const requestLine=node('p',undefined,'ai-presentation-preview-request');requestLine.hidden=true;
+  const layoutButton=node('button','Макет страниц','ai-preview-layout-switch');
+  layoutButton.type='button';
+  layoutButton.onclick=async()=>{
+    pageLayout=!pageLayout;
+    if(pageLayout&&!settings){
+      body.textContent='Читаем параметры страниц документа…';
+      syncActions();
+      await loadSettings();
+    }else render();
+  };
   const comparisonControls=node('div',undefined,'ai-compare-controls'),filterLabel=node('label'),onlyChanges=node('input');
   onlyChanges.type='checkbox';
   filterLabel.append(onlyChanges,doc.createTextNode('Скрыть совпадающие предложения'));
   comparisonControls.append(filterLabel);comparisonControls.hidden=true;
   onlyChanges.onchange=()=>{showComparison();body.scrollTop=0;};
   const review=node('details',undefined,'ai-preview-review'),reviewTitle=node('summary','Обоснование структуры'),reviewList=node('ul');review.append(reviewTitle,reviewList);review.hidden=true;
-  dialog.append(head,controls,crumbs,review,comparisonControls,body,note,actions);doc.body.append(dialog);
+  dialog.append(head,requestLine,controls,crumbs,review,comparisonControls,body,note,actions);doc.body.append(dialog);
   function syncTheme(){dialog.dataset.editorTheme=document.documentElement.dataset.editorTheme||'light';}
   document.addEventListener('ai-editor-theme',syncTheme);syncTheme();
   function syncReview(){reviewList.replaceChildren();review.hidden=!task.result.semanticReview;if(review.hidden)return;for(const [key,label] of [['headings','Заголовки'],['bullets','Буллеты'],['tables','Таблицы']]){const d=task.result.semanticReview[key];if(d)reviewList.append(node('li',label+': '+(d.applied?'применены. ':'не добавлены. ')+d.reason));}}
@@ -62,19 +75,64 @@
   compare.onclick=()=>{
     comparing=!comparing;comparisonControls.hidden=!comparing;
     dialog.classList.toggle('ai-comparing',comparing);
-    const title=comparing?'Сравнение стиля':'Предпросмотр результата';
+    const title=comparing?'Сравнение стиля':previewTitle;
     head.firstElementChild.textContent=title;
     dialog.setAttribute('aria-label',title);
     compare.textContent=comparing?'К предпросмотру':'Сравнить';
     render();body.scrollTop=0;
   };
-  function syncActions(){actions.replaceChildren();for(const id of (comparing?['replace']:['imageChooseReady','insert','replace','save','open','copy','copyImage'])){const original=document.getElementById(id);if(!original||original.hidden||id==='imageChooseReady'&&task.result.kind!=='image'||id==='insert'&&task.result.kind!=='formatted'||id==='copy'&&task.result.kind==='slides')continue;const b=node('button');b.append(...[...original.childNodes].map(n=>n.cloneNode(true)));if(id==='open'&&task.result.kind==='slides'){b.textContent='Открыть PPTX для копирования слайдов';b.title='В открытой презентации выделите миниатюры слайдов и скопируйте их в другую презентацию.';}b.disabled=original.disabled||!settings;b.dataset.action=id;b.onclick=async event=>{if(id==='copy'){b.disabled=true;try{await AIAssistant.copy();syncActions();}catch(error){note.textContent=error.message;b.disabled=false;}return;}dialog.close();if(id==='save')await original.onclick(event);else original.click();};actions.append(b);}}
-  function render(){observer.disconnect();if(!settings)return;if(comparing){showComparison();syncActions();return;}note.textContent=previewNote();try{layout=paginate();}catch(e){dialog.querySelectorAll(".ai-measure").forEach(e=>e.remove());body.textContent=e.message;syncActions();return;}body.replaceChildren();crumbs.replaceChildren();if(page!==null&&!layout[page])page=Math.max(0,layout.length-1);
+  function syncActions(){
+    const kind=task.result.kind;
+    actions.replaceChildren();
+    if(!comparing&&kind!=='slides'){
+      layoutButton.textContent=pageLayout?'К быстрому просмотру':'Макет страниц';
+      actions.append(layoutButton);
+    }
+    const ids=comparing?['replace']:kind==='image'?['copy','save','imageChooseReady']:['copy','save','open','insert','replace'];
+    for(const id of ids){
+      const original=document.getElementById(id);
+      if(!original||original.hidden||(id==='insert'&&kind!=='formatted')||(id==='copy'&&kind==='slides'))continue;
+      const button=node('button');
+      button.append(...[...original.childNodes].map(child=>child.cloneNode(true)));
+      if(id==='open')button.textContent=kind==='slides'?'Открыть в PPTX':kind==='text'?'Открыть в DOCX':original.textContent;
+      button.disabled=original.disabled||(pageLayout&&!settings);
+      button.dataset.action=id;
+      button.onclick=async event=>{
+        if(id==='copy'){
+          button.disabled=true;
+          try{await AIAssistant.copy();syncActions();}
+          catch(error){AIAssistant.status(error.message,true);button.disabled=false;}
+          return;
+        }
+        dialog.close();
+        if(id==='save')await original.onclick(event);
+        else original.click();
+      };
+      actions.append(button);
+    }
+  }
+  function isCompact(){return !comparing&&!pageLayout&&['text','formatted'].includes(task?.result.kind);}
+  function render(){
+    observer.disconnect();
+    const compact=isCompact();
+    dialog.classList.toggle('ai-compact-preview',compact);
+    if(comparing){showComparison();syncActions();return;}
+    if(compact){
+      body.replaceChildren(...blocks().map(block=>blockView(block,false)));
+      body.scrollTop=0;
+      syncActions();
+      return;
+    }
+    if(!settings)return;
+    note.textContent=previewNote();try{layout=paginate();}catch(e){dialog.querySelectorAll(".ai-measure").forEach(e=>e.remove());body.textContent=e.message;syncActions();return;}body.replaceChildren();crumbs.replaceChildren();if(page!==null&&!layout[page])page=Math.max(0,layout.length-1);
     if(task.result.kind!=='slides'||page!==null){
       const all=node('button',task.result.kind==='slides'?'Все слайды':'Все страницы');
       all.onclick=()=>{page=null;zoom=null;render();};crumbs.append(all);
     }
-    if(page===null){const grid=node('div',undefined,'ai-preview-grid');layout.forEach((p,i)=>{const tile=node('button',undefined,'ai-preview-tile');tile.setAttribute('aria-label','Открыть: '+p.label);tile.append(paper(p,false),node('strong',p.label));tile.onclick=()=>{page=i;zoom=null;render();};grid.append(tile);});body.append(grid);}
+    if(page===null){const grid=node('div',undefined,'ai-preview-grid');layout.forEach((p,i)=>{const tile=node('button',undefined,'ai-preview-tile');tile.setAttribute('aria-label','Открыть: '+p.label);tile.append(paper(p,false),node('strong',p.label));tile.onclick=()=>{
+      page=i;zoom=null;render();
+      if(task.result.kind==='slides') (crumbs.querySelector('[data-slide-step]:enabled')||crumbs.querySelector('button'))?.focus({preventScroll:true});
+    };grid.append(tile);});body.append(grid);}
     else{const p=layout[page],back=node('button',p.label);back.onclick=()=>{zoom=null;render();};
       if(task.result.kind==='slides'){
         const previous=node('button','‹'),next=node('button','›'),position=node('span',p.label+' из '+layout.length);
@@ -113,16 +171,37 @@
     insert.onclick=()=>{dialog.close();original.click();};
     actions.replaceChildren(insert);
   }
-  function previewNote(){return task.result.kind==='formatted'&&task.scope==='selection'?'Предпросмотр выделенного текста. Для оформления остальных заголовков выберите «Весь текст».':'Размер и поля взяты из исходного документа. Ориентация изменяется только в предпросмотре. Разбиение на страницы — расчётный макет.';}
-  async function open(){if(!task?.result)return;
+  function previewNote(){if(task.result.kind==='formatted'&&task.formatting?.preserve)return 'Предпросмотр использует расчётный макет. При применении настройки «Текущее» сохраняются в исходном документе, кроме свойств из запроса.';return task.result.kind==='formatted'&&task.scope==='selection'?'Предпросмотр выделенного текста. Для оформления остальных заголовков выберите «Весь текст».':'Размер и поля взяты из исходного документа. Ориентация изменяется только в предпросмотре. Разбиение на страницы — расчётный макет.';}
+  async function loadSettings(){
+    const id=++generation,taskId=task.id;
+    try{
+      await cssReady;
+      const value=await R7Native.pageSettings();
+      if(id!==generation||task?.id!==taskId)return;
+      settings=value;section=value.activeSection||0;
+      sectionSelect.replaceChildren();
+      value.sections.forEach((geometry,i)=>{
+        const option=node('option','Раздел '+(i+1)+' · '+formatName(geometry.widthMm,geometry.heightMm));
+        option.value=String(i);sectionSelect.append(option);
+      });
+      sectionSelect.value=String(section);sectionSelect.hidden=value.sections.length<2;
+      render();
+    }catch(error){
+      if(id!==generation)return;
+      if(task?.result.kind==='slides')body.textContent=error.message;
+      else{pageLayout=false;render();AIAssistant.status(error.message,true);}
+    }
+  }
+  async function open({requestPrompt}={}){if(!task?.result)return;
+    requestLine.textContent=requestPrompt?'Запрос — '+requestPrompt:'';
+    requestLine.hidden=!requestPrompt;
     comparing=false;comparison=null;onlyChanges.checked=false;comparisonControls.hidden=true;
-    dialog.classList.remove('ai-comparing');compare.textContent='Сравнить';compare.hidden=true;
+    page=null;zoom=null;settings=null;layout=null;pageLayout=task.result.kind==='slides';
+    dialog.classList.remove('ai-comparing','ai-compact-preview');compare.textContent='Сравнить';compare.hidden=!canCompare();
     const quick=task.result.kind==='image';
     dialog.classList.toggle('ai-image-preview',quick);
-    head.firstElementChild.textContent=quick?'Быстрый просмотр':'Предпросмотр результата';
-    dialog.setAttribute('aria-label',head.firstElementChild.textContent);
-    close.textContent=quick?'×':'Закрыть ×';
-    close.setAttribute('aria-label','Закрыть');
+    head.firstElementChild.textContent=previewTitle;
+    dialog.setAttribute('aria-label',previewTitle);
     if(quick){
       generation++;page=null;zoom=null;renderImage();
       if(!dialog.open){
@@ -133,13 +212,30 @@
       return;
     }
     head.firstElementChild.removeAttribute('autofocus');
-    note.textContent=previewNote();syncReview();const id=++generation,taskId=task.id;page=null;zoom=null;settings=null;body.textContent='Читаем параметры страниц документа…';syncActions();if(!dialog.open)dialog.showModal();
-    try{await cssReady;const value=await R7Native.pageSettings();if(id!==generation||task.id!==taskId)return;settings=value;section=value.activeSection||0;sectionSelect.replaceChildren();value.sections.forEach((g,i)=>{const o=node('option','Раздел '+(i+1)+' · '+formatName(g.widthMm,g.heightMm));o.value=String(i);sectionSelect.append(o);});sectionSelect.value=String(section);sectionSelect.hidden=value.sections.length<2;compare.hidden=!canCompare();render();}catch(e){if(id===generation)body.textContent=e.message;}
+    note.textContent=previewNote();syncReview();
+    if(!dialog.open)dialog.showModal();
+    if(isCompact())render();
+    else{
+      body.textContent='Читаем параметры страниц документа…';
+      syncActions();
+      await loadSettings();
+    }
   }
-  dialog.addEventListener('keydown',event=>{if(!settings||task.result.kind!=='slides'||page===null||event.target.tagName==='SELECT'||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();moveSlide(event.key==='ArrowLeft'?-1:1);});
+  const previewWindow=doc.defaultView;
+  function onSlideKey(event){
+    if(!dialog.open||!settings||task.result.kind!=='slides'||page===null||layout.length<2||
+      event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
+      event.target.closest?.('input, select, textarea, [contenteditable]')||
+      !['ArrowLeft','ArrowRight'].includes(event.key))return;
+    event.preventDefault();
+    event.stopPropagation();
+    moveSlide(event.key==='ArrowLeft'?-1:1);
+  }
+  previewWindow.addEventListener('keydown',onSlideKey,true);
+  window.addEventListener('pagehide',event=>{if(!event.persisted)previewWindow.removeEventListener('keydown',onSlideKey,true);});
   dialog.addEventListener('cancel',event=>{if(comparing){event.preventDefault();compare.click();}else if(zoom!==null){event.preventDefault();zoom=null;render();}else if(page!==null){event.preventDefault();page=null;render();}});
   document.getElementById('previewOpen').onclick=open;
-  window.AIPreview={exportPage:()=>settings?geometry():null,open,hide(){generation++;if(dialog.open)dialog.close();},update(t){task=t;const key=t.id+':'+t.state;if(signature!==key){signature=key;comparison=null;if(dialog.open&&settings&&t.result.kind!=='image')render();}if(dialog.open){if(t.result.kind==='image')renderImage();else syncActions();}},dialog,view:()=>({page,block:zoom,orientation,sections:settings?.sections,pages:layout}),dispose(){observer.disconnect();dialog.remove();link.remove();}};
+  window.AIPreview={exportPage:()=>pageLayout&&settings?geometry():null,open,hide(){generation++;if(dialog.open)dialog.close();},update(t){task=t;const key=t.id+':'+t.state;if(signature!==key){signature=key;comparison=null;if(dialog.open&&t.result.kind!=='image')render();}if(dialog.open){if(t.result.kind==='image')renderImage();else syncActions();}},dialog,view:()=>({page,block:zoom,orientation,sections:settings?.sections,pages:layout}),dispose(){observer.disconnect();dialog.remove();link.remove();}};
   window.addEventListener('beforeunload',()=>window.AIPreview.dispose());
 })();
 

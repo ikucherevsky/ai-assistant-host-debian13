@@ -1,7 +1,7 @@
 (function(){'use strict';
   const $=id=>document.getElementById(id),F=AIFormat,box=$('formatBuilder');
   function field(label,id,type,value,min,max){const l=document.createElement('label');l.textContent=label;const input=document.createElement('input');input.id=id;input.type=type;input.value=value;if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(type==='number')input.step='.1';l.append(input);return l;}
-  function select(label,id,items){const l=document.createElement('label');l.textContent=label;const e=document.createElement('select');e.id=id;items.forEach(([value,text])=>{const o=document.createElement('option');o.value=value;o.textContent=text;e.append(o);});l.append(e);return l;}
+  function select(label,id,items){const l=document.createElement('label');l.textContent=label;const e=document.createElement('select');e.id=id;e.dataset.designLabel=label;items.forEach(([value,text])=>{const o=document.createElement('option');o.value=value;o.textContent=text;e.append(o);});l.append(e);return l;}
   // Use the editor's Windows font catalogue, which also includes per-user fonts.
   const installedFonts = [...new Set((parent.AscFonts?.g_font_infos || [])
     .map(info => info.Name)
@@ -465,16 +465,13 @@
   lists.append(select('Маркер списка','fmtBulletStyle',F.bulletStyles),select('Нумерация списка','fmtListNumberStyle',F.numberStyles));
   const request=$('formatRequest');
   request.append(
-    select('Базовый шаблон','fmtRequestPreset',F.presets.map(p=>[p.id,p.name])),
-    select('Цветовая тема','fmtRequestTheme',F.themes.map(t=>[t.id,t.name]))
+    select('Базовый шаблон','fmtRequestPreset',[['current','Текущее'],...F.presets.map(p=>[p.id,p.name])]),
+    select('Цветовая тема','fmtRequestTheme',[['current','Текущее'],...F.themes.map(t=>[t.id,t.name])])
   );
-  const defaults=F.profile();
-  $('fmtRequestPreset').value=defaults.preset;
-  $('fmtRequestTheme').value=defaults.theme;
+  $('fmtRequestPreset').value=$('fmtRequestTheme').value='current';
   const requestMargins=document.createElement('label');requestMargins.className='format-check';requestMargins.innerHTML='<input type="checkbox" id="fmtRequestMargins"> Применить изменения ко всем полям в документе';request.append(requestMargins);
   const semantic=document.createElement('details'),semanticTitle=document.createElement('summary');semanticTitle.textContent='Структура по смыслу';decorate(semanticTitle,'structure');semantic.append(semanticTitle);semantic.open=false;
-  for(const [id,label] of [['Headings','Заглавие разделов'],['Bullets','Перечисления преобразовать в буллеты'],['Tables','Свести подходящие данные в таблицы']]){const l=document.createElement('label');l.className='format-check';l.innerHTML='<input type="checkbox" id="fmtAuto'+id+'"> '+label;inputDefaults(l,id);semantic.append(l);}request.append(semantic);
-  function inputDefaults(label,id){label.querySelector('input').checked=true;}
+  for(const [id,label] of [['Headings','Заглавие разделов'],['Bullets','Перечисления преобразовать в буллеты'],['Tables','Свести подходящие данные в таблицы']]){const l=document.createElement('label');l.className='format-check';l.innerHTML='<input type="checkbox" id="fmtAuto'+id+'"> '+label;semantic.append(l);}request.append(semantic);
   const hint=document.createElement('p');hint.className='muted';hint.textContent='Шрифт обычного выделения меняется в его границах. Параметры абзацев, заголовков и таблиц действуют на целые элементы. Поля относятся к разделам документа. Автоматическая структура готовится GigaCowork для проверки.';box.append(hint);
   function put(p){setFont($('fmtFont'),p.body.font);$('fmtSize').value=p.body.size;setProfileColor($('fmtColor'),p.body);$('fmtAlign').value=p.body.align;for(const [key,id] of [['line','Line'],['first','First'],['before','Before'],['after','After'],['left','Left'],['right','Right']])$('fmt'+id).value=p.body[key];Object.keys(p.margins).forEach(k=>$('fmtMargin-'+k).value=p.margins[k]);p.headings.forEach(h=>{const i=h.level;setFont($('fmtHFont'+i),h.font);$('fmtHSize'+i).value=h.size;setProfileColor($('fmtHColor'+i),h);$('fmtHBold'+i).checked=h.bold;$('fmtHUnderline'+i).checked=h.underline;$('fmtHAfter'+i).value=h.after;$('fmtHDecoration'+i).value=h.decoration||'none';const band=$('fmtHBand'+i);setProfileColor(band,{color:h.bandColor||p.table.light});band.dataset.customBand=h.bandColor||'';band.closest('.format-color-picker').hidden=h.decoration!=='band';});$('fmtTable').value=p.table.style;setFont($('fmtTableFont'),p.table.font);$('fmtTableSize').value=p.table.size;$('fmtBulletStyle').value=p.lists?.bullet||'keep';$('fmtListNumberStyle').value=p.lists?.number||'keep';refreshBuilderSamples();}
   function collect(){const p=F.profile($('fmtPreset').value,$('fmtTheme').value);p.body.font=$('fmtFont').value;p.body.size=+$('fmtSize').value;readProfileColor($('fmtColor'),p.body);p.body.align=$('fmtAlign').value;for(const [key,id] of [['line','Line'],['first','First'],['before','Before'],['after','After'],['left','Left'],['right','Right']])p.body[key]=+$('fmt'+id).value;Object.keys(p.margins).forEach(k=>p.margins[k]=+$('fmtMargin-'+k).value);p.headings.forEach(h=>{const i=h.level;h.font=$('fmtHFont'+i).value;h.size=+$('fmtHSize'+i).value;readProfileColor($('fmtHColor'+i),h);h.bold=$('fmtHBold'+i).checked;h.underline=$('fmtHUnderline'+i).checked;h.after=+$('fmtHAfter'+i).value;h.decoration=$('fmtHDecoration'+i).value;const band=$('fmtHBand'+i);if(band.dataset.customBand)h.bandColor=band.value;});p.table.style=$('fmtTable').value;p.table.font=$('fmtTableFont').value;p.table.size=+$('fmtTableSize').value;p.numbering=$('fmtNumbering').value;p.lists={bullet:$('fmtBulletStyle').value,number:$('fmtListNumberStyle').value};F.validateProfile(p);return p;}
@@ -489,6 +486,7 @@
       catch (_) { /* Keep the last valid sample while editing a number. */ }
     }
     builderPalettes.update();
+    window.AIDesignSelect?.sync();
   }
 
 
@@ -518,7 +516,27 @@
         refreshBuilderSamples();
       }).catch(()=>{}).finally(()=>{loadingSamplePage=false;});
     }
-    const prompt=$('formatMode').value==='prompt';box.hidden=prompt;request.hidden=!prompt;syncLayout();if(document.querySelector('[data-tab="format"].active')){$('promptLabel').hidden=!prompt;$('send').textContent=prompt?'Запустить':'Подготовить оформление';}document.querySelectorAll('[data-format-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.formatMode===$('formatMode').value)));}
+    const prompt=$('formatMode').value==='prompt';box.hidden=prompt;request.hidden=!prompt;syncLayout();if(document.querySelector('[data-tab="format"].active')){$('promptLabel').hidden=!prompt;$('formatPromptHint').hidden=!prompt;}document.querySelectorAll('[data-format-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.formatMode===$('formatMode').value)));}
   $('formatMode').addEventListener('change',syncMode);document.querySelectorAll('[data-format-mode]').forEach(b=>b.onclick=()=>{$('formatMode').value=b.dataset.formatMode;syncMode();});
-  window.AIFormatUI={collect:()=> $('formatMode').value==='prompt'?F.profile($('fmtRequestPreset').value,$('fmtRequestTheme').value):collect(),syncScope,syncMode,syncLayout,options(){const enabled=$('formatMode').value==='prompt';return {headings:enabled&&$('fmtAutoHeadings').checked,bullets:enabled&&$('fmtAutoBullets').checked,tables:enabled&&$('fmtAutoTables').checked};},mode:()=>$('formatMode').value,applyMargins:()=>$($('formatMode').value==='prompt'?'fmtRequestMargins':'fmtMargins').checked,put};
+  function restoreRequest(mode,formatting){
+    if(!mode||!formatting)return;
+    $('formatMode').value=mode;
+    $('fmtPreset').value=formatting.profile.preset;
+    $('fmtTheme').value=formatting.profile.theme;
+    $('fmtNumbering').value=formatting.profile.numbering;
+    put(formatting.profile);
+    $('fmtRequestPreset').value=formatting.preserve?.style?'current':formatting.profile.preset;
+    $('fmtRequestTheme').value=formatting.preserve?.colors?'current':formatting.profile.theme;
+    $('fmtMargins').checked=$('fmtRequestMargins').checked=!!formatting.applyMargins;
+    for(const [id,key] of [['Headings','headings'],['Bullets','bullets'],['Tables','tables']]){
+      $('fmtAuto'+id).checked=!!formatting.structure?.[key];
+    }
+    syncMode();
+  }
+  function preservation(){
+    if($('formatMode').value!=='prompt')return undefined;
+    const style=$('fmtRequestPreset').value==='current',colors=$('fmtRequestTheme').value==='current';
+    return style||colors?{style,colors}:undefined;
+  }
+  window.AIFormatUI={restoreRequest,preservation,collect:()=> $('formatMode').value==='prompt'?F.profile($('fmtRequestPreset').value,$('fmtRequestTheme').value):collect(),syncScope,syncMode,syncLayout,options(){const enabled=$('formatMode').value==='prompt';return {headings:enabled&&$('fmtAutoHeadings').checked,bullets:enabled&&$('fmtAutoBullets').checked,tables:enabled&&$('fmtAutoTables').checked};},mode:()=>$('formatMode').value,applyMargins:()=>$($('formatMode').value==='prompt'?'fmtRequestMargins':'fmtMargins').checked,put};
 })();

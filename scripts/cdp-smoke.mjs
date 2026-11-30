@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { startWebFixture } from './start-web-qa.mjs';
+import { checkEditorPreviews } from './cdp-editor-previews.mjs';
 
 async function until(check) {
   for (let i = 0; i < 120; i++) {
@@ -121,6 +122,7 @@ try {
   assert.equal(await evaluate("document.querySelector('#output').hidden"), false);
   assert.equal(await evaluate("document.querySelector('#image').src"), previousImage);
   console.log('CDP: web → HTTP Host → MCP → web, 6 сценариев.');
+  await checkEditorPreviews({ call, evaluate, until });
 } finally {
   socket?.close();
   if (target) await fetch(endpoint + '/json/close/' + target.id).catch(() => {});

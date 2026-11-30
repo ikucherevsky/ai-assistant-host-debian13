@@ -8,3 +8,15 @@ test('история сохраняет снимок запроса, обнов�
  for(let i=0;i<21;i++)h.remember({id:'new'+i,scenario:'summary',created:i,state:'ready'},{text:'test'},null,{});
  assert.equal(h.all().length,20);assert.equal(h.find('a'),undefined);assert.equal(h.latest('summary').task.id,'new20');
 });
+test('обновление задачи сохраняет введённый запрос и цепочку уточнений',()=>{
+ const window={};vm.runInNewContext(readFileSync(new URL('../plugin/request-history.js',import.meta.url),'utf8'),{window,Date});const h=window.AIRequestHistory;
+ const task={id:'image',created:1,scenario:'image',state:'working'};
+ const request={prompt:'Сделай книгу зелёной',imageHistory:['Синяя книга на столе','Сделай книгу зелёной'],ratio:'4:3'};
+ h.remember(task,undefined,undefined,undefined,{target:{slideKey:'one'}},request);
+ h.remember({...task,state:'ready',result:{kind:'image',data:'image-data'}});
+ const entry=h.find(task.id);
+ assert.equal(entry.request,request);
+ assert.equal(entry.checkpoint.target.slideKey,'one');
+ assert.equal(entry.task.result.data,'image-data');
+ assert.match(h.label(entry),/Сделай книгу зелёной/);
+});

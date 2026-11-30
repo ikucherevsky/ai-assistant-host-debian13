@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // Logical payload size, not HTTP/MCP wire bytes. Never store document contents.
-  const encoder = new TextEncoder(), outbound = new Set(), inbound = new Set();
+  const encoder = new TextEncoder(), outbound = new Set(), inbound = new Set(), failures = new Set();
   let sent = 0, received = 0;
   function size(value) { return encoder.encode(JSON.stringify(value)).byteLength; }
   function format(value) {
@@ -13,8 +13,11 @@
   function render() {
     document.getElementById('trafficSent').textContent = format(sent);
     document.getElementById('trafficReceived').textContent = format(received);
-    document.getElementById('trafficTasks').textContent = 'Отправлено: ' + outbound.size + ' · Готово: ' + inbound.size;
-    document.getElementById('trafficTasks').title = 'Принято задач и получено успешных результатов за время открытия панели. Ошибки и отмены остаются только в числе отправленных. Локальное оформление не учитывается.';
+    const tasks = document.getElementById('trafficTasks');
+    tasks.textContent = outbound.size + '/' + inbound.size + (failures.size ? '/' + failures.size : '');
+    tasks.title = 'Отправлено: ' + outbound.size + ' · Готово: ' + inbound.size +
+      (failures.size ? ' · Ошибок: ' + failures.size : '');
+    tasks.setAttribute('aria-label', tasks.title);
   }
   window.AITraffic = {
     sent(task) {
@@ -32,6 +35,11 @@
       if (!outbound.has(task.id) || inbound.has(task.id) || !task.result || !['ready', 'applied'].includes(task.state)) return;
       received += size(task.result);
       inbound.add(task.id);
+      render();
+    },
+    failed(task) {
+      if (!outbound.has(task.id) || failures.has(task.id) || task.state !== 'failed') return;
+      failures.add(task.id);
       render();
     }
   };

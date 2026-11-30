@@ -40,6 +40,9 @@ function providerFailure(error){
   if(name==='MessageAbortedError')return 'Выполнение запроса прервано в GigaCowork.';
   return 'GigaCowork завершил запрос с ошибкой модели. Подробности доступны в служебной сессии AI Assistant · Р7.';
 }
+function imageConnectTimeout(error) {
+  return /\b(?:UND_ERR_CONNECT_TIMEOUT|ETIMEDOUT\s+connect|connect(?:ion)? timeout)\b/i.test(error);
+}
 function imageFailure(error) {
   const jsonStart = error.indexOf('{');
   let details;
@@ -56,8 +59,9 @@ function imageFailure(error) {
       (resetTime ? ` Лимит обновится ${resetTime} по Москве.` : ' Повторите после обновления лимита.');
   }
   if (/\b429\b|rate.limit|too many requests/i.test(error)) return 'Генератор изображений ограничил число запросов (429). Повторите позже.';
-  if (/timeout|timed out/i.test(error)) return 'Генератор изображений не успел ответить. Повторите запрос.';
-  return 'Генератор изображений завершился ошибкой. Повторите запрос.';
+  if (imageConnectTimeout(error)) return 'Не удалось подключиться к шлюзу генерации изображений. Повторите запрос позже.';
+  if (/timeout|timed out/i.test(error)) return 'Генератор изображений не успел ответить. Повторите запрос из Р7.';
+  return 'Генератор изображений завершился ошибкой. Повторите запрос из Р7.';
 }
 export async function createHostHooks({client,directory},bridge,{schemaModule,listenerSlot={},imageRoots,modelFile=join(dataDirectory,'host-model.json')}={}){
   let z;if(schemaModule)z=(await import(schemaModule)).z;else{try{z=(await import(pathToFileURL(join(homedir(),'.config/gigatool/node_modules/@opencode-ai/plugin/dist/tool.js')).href)).tool.schema;}catch(_){z=(await import('zod/v4')).z;}}
@@ -122,7 +126,13 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
     return true;
   }
 
-  const imageSources=new Map();
+  const imageSources=new Map(), imageRetries=new WeakMap();
+  function activeImage() {
+    try {
+      const task=dispatch.binding(officeChat);
+      return task.scenario==='image'?task:undefined;
+    }catch{return undefined;}
+  }
   async function releaseImage(folder,file){
     clearTimeout(imageSources.get(folder)?.timer);
     imageSources.delete(folder);
@@ -140,8 +150,17 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
       }
       const properties = event.properties;
       if (!officeChat || (properties?.sessionID ?? properties?.part?.sessionID) !== officeChat) return;
+      if(event.type==='session.idle'){
+        const task=activeImage(), retry=task&&imageRetries.get(task);
+        if(!retry?.waiting)return;
+        retry.waiting=false;
+        retry.started=Date.now();
+        try{await dispatch.retryImage(task);}
+        catch{await dispatch.failActiveSession(officeChat,'Не удалось повторно подключиться к генератору изображений. Повторите запрос позже.',task).catch(()=>{});}
+        return;
+      }
       if ((event.type === 'permission.asked' || event.type === 'permission.updated') && properties.id) {
-        const reason = 'GigaCowork запросил дополнительное разрешение. Операция остановлена. Повторите запрос.';
+        const reason = 'GigaCowork запросил дополнительное разрешение. Операция остановлена. Повторите запрос из Р7.';
         await dispatch.failActiveSession(officeChat, reason).catch(() => {});
         const body = { reply: 'reject' };
         if (typeof client.permission?.reply === 'function') {
@@ -155,11 +174,17 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
       const part = properties?.part;
       if (event.type === 'message.part.updated' && part?.type === 'tool' &&
           part.tool === 'gigachat_image' && part.state?.status === 'error') {
-        let active;
-        try { active = dispatch.binding(officeChat); } catch { return; }
-        if (active.scenario !== 'image' || !(part.state.time?.start >= active.started)) return;
-        const reason = imageFailure(typeof part.state.error === 'string' ? part.state.error : '');
-        await dispatch.failActiveSession(officeChat, reason).catch(() => {});
+        const task=activeImage(), started=part.state.time?.start;
+        if(!task||!(started>=task.started))return;
+        const retry=imageRetries.get(task), partId=part.id??part.callID??started;
+        if(retry&&(retry.partId===partId||retry.waiting||started<retry.started))return;
+        const error=typeof part.state.error==='string'?part.state.error:'';
+        if(!retry&&imageConnectTimeout(error)&&!/\b429\b|rate.limit|too many requests/i.test(error)){
+          imageRetries.set(task,{partId,waiting:true});
+          await dispatch.progress(officeChat,task.id,'Не удалось подключиться к генератору. Автоматически повторяем один раз.').catch(()=>{});
+          return;
+        }
+        await dispatch.failActiveSession(officeChat,imageFailure(error),task).catch(()=>{});
       }
     },
     tool:{
@@ -184,7 +209,11 @@ export async function createHostHooks({client,directory},bridge,{schemaModule,li
         }catch(error){await releaseImage(folder,file);throw error;}
       }},
       r7_ai_host_submit_image:{description:'Передать созданное для текущего запроса изображение из локального PNG/JPEG файла до 6 МБ в Р7.',args:{taskId:z.string().uuid(),file:z.string()},async execute(a,ctx){const task=await dispatch.get(ctx.sessionID);if(task.id!==a.taskId||task.scenario!=='image')throw Error('Нет активной задачи на изображение');const data=await readAgentImage(a.file,directory,imageRoots);return JSON.stringify(await dispatch.submit(ctx.sessionID,a.taskId,{kind:'image',data}));}},
-      r7_ai_host_fail_task:{description:'Сообщить пользователю, что задача не может быть выполнена.',args:{taskId:z.string().uuid(),reason:z.string().max(2000)},async execute(a,ctx){return JSON.stringify(await dispatch.fail(ctx.sessionID,a.taskId,a.reason));}}
+      r7_ai_host_fail_task:{description:'Сообщить пользователю, что задача не может быть выполнена.',args:{taskId:z.string().uuid(),reason:z.string().max(2000)},async execute(a,ctx){
+        const task=dispatch.binding(ctx.sessionID,a.taskId);
+        if(imageRetries.get(task)?.waiting)return JSON.stringify({ok:true,retryScheduled:true,instructions:'Host повторит запрос автоматически. Заверши текущий ответ.'});
+        return JSON.stringify(await dispatch.fail(ctx.sessionID,a.taskId,a.reason));
+      }}
     }
   };
   for(const tool of Object.values(hooks.tool)){const execute=tool.execute;tool.execute=async(...args)=>{try{return await execute(...args);}catch(e){return JSON.stringify({ok:false,error:e.message,retryable:true});}};}

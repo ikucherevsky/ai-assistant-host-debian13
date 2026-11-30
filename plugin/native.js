@@ -11,7 +11,7 @@
     return {ok:true,sections:result,activeSection:active};
   }catch(e){return {ok:false,error:'Не удалось прочитать формат страниц: '+String(e)};}}
   function apply(){try{
-    var q=Asc.scope.aiAssistant,d=Api.GetDocument(),text=d.GetAllParagraphs().map(function(p){return p.GetText()}).join('\n');
+    var q=Asc.scope.aiAssistant,d=Api.GetDocument(),logic=d.Document,text=d.GetAllParagraphs().map(function(p){return p.GetText()}).join('\n');
     if(q.action!=='insert'&&text!==q.documentText)return {ok:false,mutated:false,error:'Исходный документ изменился. Восстановите источник или создайте новый запрос.'};
     if(q.action==='replace'){
       var range=d.GetRangeBySelect(),selected=range&&d.Document.IsTextSelectionUse()?range.GetText():'';
@@ -31,15 +31,39 @@
         if(typeof d.Document.SelectAll!=='function')return {ok:false,error:'Замена всего документа не поддерживается этой версией Р7. Используйте вставку.'};d.Document.SelectAll();
       }
     }
-    if(q.action==='insert'&&d.Document.IsTextSelectionUse())return {ok:false,mutated:false,error:'Снимите выделение перед вставкой'};
-    if(q.action==='insert'&&!d.Document.GetCurrentParagraph(undefined,undefined,{CheckDocContent:true}))return {ok:false,mutated:false,error:'Установите текстовый курсор в месте вставки.'};
+    if(q.action==='insert'){
+      if(logic.IsTextSelectionUse())return {ok:false,mutated:false,error:'Снимите выделение перед вставкой'};
+      if(logic.GetDocPosType()===docpostype_DrawingObjects){
+        var picks=logic.DrawingObjects?.selectedObjects;
+        var drawing=picks?.length===1&&picks[0].isImage?.()?picks[0].parent:null;
+        if(!q.image||!drawing?.Is_Inline?.()||!drawing.Get_ParentParagraph?.()||typeof drawing.GoTo_Text!=='function'){
+          return {ok:false,mutated:false,error:'Снимите выделение объекта и установите текстовый курсор в месте вставки.'};
+        }
+        // InsertContent removes any active selection, including a selected inline drawing.
+        logic.RemoveSelection();
+        drawing.GoTo_Text(false);
+      }
+      if(logic.IsSelectionUse()||logic.GetDocPosType()===docpostype_DrawingObjects||
+        !logic.GetCurrentParagraph(undefined,undefined,{CheckDocContent:true})){
+        return {ok:false,mutated:false,error:'Установите текстовый курсор в месте вставки.'};
+      }
+    }
+    if(q.image){
+      if(typeof logic.AddInlineImage!=='function')return {ok:false,mutated:false,error:'Эта версия Р7 не поддерживает вставку изображения на место курсора.'};
+      if(logic.Document_Is_SelectionLocked?.(AscCommon.changestype_Paragraph_Content))return {ok:false,mutated:false,error:'Вставка в это место документа заблокирована.'};
+      var imageIds=function(){return d.GetAllImages().map(function(i){return i.Drawing.Get_Id?.()||i.Drawing.Id;});};
+      var before=new Set(imageIds());
+      logic.AddInlineImage(q.image.width/36000,q.image.height/36000,q.image.data);
+      var after=new Set(imageIds());
+      if(after.size!==before.size+1||[...before].some(function(id){return !after.has(id);})){
+        return {ok:false,error:'Р7 не подтвердил добавление отдельного изображения. Проверьте документ перед повтором.'};
+      }
+      return {ok:true};
+    }
+    if(typeof d.InsertContent!=='function')return {ok:false,mutated:false,error:'API вставки отсутствует'};
     var content=[];
-    if(q.image){var p=Api.CreateParagraph();p.AddDrawing(Api.CreateImage(q.image.data,q.image.width,q.image.height));content.push(p);}
-    else q.text.split(/\r?\n/).forEach(function(line){var p=Api.CreateParagraph();p.AddText(line);content.push(p);});
-    if(typeof d.InsertContent!=='function')return {ok:false,error:'API вставки отсутствует'};
-    var before=q.image?d.GetAllImages().length:0;
+    q.text.split(/\r?\n/).forEach(function(line){var p=Api.CreateParagraph();p.AddText(line);content.push(p);});
     if(!d.InsertContent(content))return {ok:false,error:'Р7 не подтвердил вставку.'};
-    if(q.image&&d.GetAllImages().length!==before+1)return {ok:false,error:'Р7 не подтвердил появление изображения в документе.'};
     return {ok:true};
   }catch(e){return {ok:false,error:'Ошибка вставки. Проверьте документ; при частичной вставке используйте Ctrl+Z. '+String(e)};}}
   // The single-image loader invokes the editor's global insertion callback.
@@ -121,7 +145,67 @@
     if (!value.ok) throw Error(value.error);
     return value;
   }
+  function captureImageCursor(){
+    const logic=parent.Asc?.editor?.WordControl?.m_oLogicDocument;
+    const manager=logic?.CollaborativeEditing?.m_aDocumentPositions;
+    if(!manager||logic.GetDocPosType()!==parent.docpostype_Content)throw Error('Установите текстовый курсор в документе или выберите область изображения.');
+    const position=logic.GetContentPosition(logic.IsTextSelectionUse(),true);
+    if(position.length<2)throw Error('Не удалось сохранить место курсора.');
+    const {Class:run,Position:offset}=position.at(-1);
+    manager.Add_DocumentPosition(position);
+    return {logic,manager,position,before:run.Content?.[offset-1],after:run.Content?.[offset]};
+  }
+  function releaseImageCursor(target){
+    target?.manager.Remove_DocumentPosition(target.position);
+  }
+  async function insertImageAtCursor(target,image,guard){
+    await preloadImage(image.data);
+    const api=parent.Asc.editor, control=api.WordControl, logic=control.m_oLogicDocument;
+    if(!guard()||target.logic!==logic)throw Error('Исходное место вставки больше недоступно.');
+    const {manager,position}=target;
+    manager.Update_DocumentPosition(position);
+    const last=position.at(-1), run=last?.Class;
+    if(position[0]?.Class!==logic||position.some(part=>part.Deleted)||
+      !parent.AscCommonWord?.CanUpdatePosition?.(run?.GetParagraph?.(),run)){
+      throw Error('Фрагмент с исходным курсором изменился. Выберите новое место вставки.');
+    }
+    // Runs may be edited locally without a collaboration notification for each character.
+    if(target.before||target.after){
+      const after=run.Content?.indexOf(target.after)??-1, before=run.Content?.indexOf(target.before)??-1;
+      if(after>=0)last.Position=after;
+      else if(before>=0)last.Position=before+1;
+      else throw Error('Исходное место курсора больше недоступно. Выберите новое место вставки.');
+    }
+    const saved=logic.SaveDocumentState(false);
+    const x=control.m_dScrollX,y=control.m_dScrollY;
+    try{
+      logic.RemoveSelection();
+      logic.SetDocPosType(parent.docpostype_Content);
+      logic.SetContentPosition(position,0,0);
+      if(logic.Document_Is_SelectionLocked?.(parent.AscCommon.changestype_Paragraph_Content))throw Error('Вставка в исходное место заблокирована.');
+      const ids=()=>api.GetDocument().GetAllImages().map(item=>item.Drawing.Get_Id?.()||item.Drawing.Id);
+      const before=new Set(ids());
+      try{
+        logic.AddInlineImage(image.width,image.height,image.data);
+        const after=ids();
+        if(after.length!==before.size+1||after.filter(id=>!before.has(id)).length!==1)
+          throw Error('Р7 не подтвердил вставку изображения.');
+      }catch(error){error.uncertain=true;throw error;}
+    }finally{
+      try{
+        logic.LoadDocumentState(saved);
+        logic.UpdateSelection?.();
+        if(control.m_dScrollX!==x)control.m_oScrollHorApi?.scrollToX(x);
+        if(control.m_dScrollY!==y)control.m_oScrollVerApi?.scrollToY(y);
+      }catch(error){console.warn('Не удалось восстановить текущую позицию курсора.',error);}
+      finally{
+        for(const point of [saved.Pos,saved.StartPos,saved.EndPos,saved.AnchorPos]){
+          if(point)manager.Remove_DocumentPosition(point);
+        }
+      }
+    }
+  }
 
-  window.R7Native={preloadImage:preloadImage,selection:function(){var logic=parent.Asc?.editor?.WordControl?.m_oLogicDocument;if(logic&&typeof logic.IsTextSelectionUse==='function'&&typeof logic.GetSelectedText==='function'){return Promise.resolve({ok:true,hasSelection:!!(logic.IsTextSelectionUse()&&(logic.GetSelectedText()||'').trim())});}return command(selection,false);},format:format,checkpoint:checkpoint,restoreCheckpoint:restoreCheckpoint,pageSettings:function(){return readDocument(pageSettings);},snapshot:function(){return readDocument(snapshot);},apply:async function(q){if(q.image)await preloadImage(q.image.data);return command(apply,true,q);}};
+  window.R7Native={captureImageCursor,releaseImageCursor,insertImageAtCursor,preloadImage:preloadImage,selection:function(){var logic=parent.Asc?.editor?.WordControl?.m_oLogicDocument;if(logic&&typeof logic.IsTextSelectionUse==='function'&&typeof logic.GetSelectedText==='function'){return Promise.resolve({ok:true,hasSelection:!!(logic.IsTextSelectionUse()&&(logic.GetSelectedText()||'').trim())});}return command(selection,false);},format:format,checkpoint:checkpoint,restoreCheckpoint:restoreCheckpoint,pageSettings:function(){return readDocument(pageSettings);},snapshot:function(){return readDocument(snapshot);},apply:async function(q){if(q.image)await preloadImage(q.image.data);return command(apply,true,q);}};
 })();
 

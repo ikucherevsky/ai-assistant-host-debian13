@@ -76,7 +76,51 @@
 .ai-image-preview .ai-preview-body img { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; }
 .ai-image-preview .ai-preview-actions { justify-content: flex-end; border: 0; padding: 0; }
 .ai-image-preview .ai-preview-actions button { flex: 0 0 auto; }
+.ai-presentation-preview-request { flex: none; max-height: 6em; overflow: auto; margin: 0; }
+.ai-presentation-preview-request,
+.ai-presentation-preview-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-result-dialog.ai-presentation-compact { width: min(580px, 94vw); height: fit-content; max-height: min(640px, 88vh); }
+.ai-presentation-compact .ai-preview-body { flex: 0 1 auto; padding: 10px 12px; }
+.ai-result-dialog.ai-presentation-deck { width: min(1040px, 94vw); height: fit-content; max-height: 90vh; }
+.ai-presentation-deck .ai-preview-body { flex: 0 1 auto; }
+.ai-presentation-deck .ai-preview-head strong { margin-inline-end: auto; }
+.ai-presentation-deck .ai-preview-crumbs { flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.ai-presentation-slide-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(310px,100%),1fr)); gap: 16px; }
+.ai-result-dialog .ai-presentation-slide-card { display: grid; gap: 6px; width: 100%; max-width: 860px; margin-inline: auto; min-width: 0; padding: 0; border: 0; background: transparent; text-align: start; }
+.ai-presentation-slide-surface { container-type: inline-size; position: relative; overflow: hidden; padding: 7% 9%; background: #fff; color: #242833; border: 1px solid var(--preview-line); }
+.ai-presentation-slide-box { margin: 0 0 2%; overflow-wrap: anywhere; }
+.ai-presentation-slide-box.positioned { position: absolute; margin: 0; }
+.ai-presentation-slide-box p { margin: 0 0 .45em; line-height: 1.2; }
+.ai-presentation-slide-empty { color: #575e70; margin: 0; }
 .ai-preview-head-actions { display: flex; gap: 6px; flex: none; }
+.ai-result-dialog.ai-word-preview { border-radius: 16px; padding: 16px; }
+.ai-word-preview::backdrop { background: #24283380; }
+.ai-word-preview:not(.ai-image-preview) .ai-preview-head { position: relative; justify-content: center; min-height: 30px; }
+.ai-word-preview:not(.ai-image-preview) .ai-preview-head-actions { position: absolute; inset-inline-end: 0; }
+.ai-word-preview .ai-preview-close {
+  min-width: 26px; padding: 0 5px; border-color: transparent;
+  background: var(--preview-surface); font-size: 20px; line-height: 1.2;
+}
+.ai-word-preview.ai-image-preview .ai-preview-close { top: 50%; transform: translateY(-50%); }
+.ai-result-dialog.ai-compact-preview {
+  width: min(520px, 94vw); height: fit-content; max-height: 84vh; gap: 14px;
+}
+.ai-compact-preview :is(.ai-preview-controls, .ai-preview-crumbs, .ai-preview-note) { display: none; }
+.ai-compact-preview .ai-preview-body { flex: 0 1 auto; padding: 0; background: transparent; }
+.ai-compact-preview .ai-preview-body .ai-block { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 10px; }
+.ai-compact-preview .ai-preview-body table { max-width: 100%; }
+.ai-compact-preview .ai-preview-body img { max-width: 100%; height: auto; }
+.ai-compact-preview .ai-preview-actions { padding-top: 0; border: 0; }
+.ai-word-preview .ai-preview-layout-switch { margin-inline-end: auto; }
+.ai-word-preview .ai-preview-actions { justify-content: flex-end; }
+.ai-word-preview .ai-preview-actions :is([data-action="replace"],[data-action="insert"],[data-action="open"]) { order: 1; }
+.ai-word-preview .ai-preview-actions:has([data-action="replace"],[data-action="insert"]) [data-action="open"] {
+  order: 0; background: var(--preview-surface); border-color: var(--preview-line); color: var(--preview-text);
+}
+@media (max-width: 620px) {
+  .ai-word-preview:not(.ai-image-preview) .ai-preview-head { justify-content: space-between; }
+  .ai-word-preview:not(.ai-image-preview) .ai-preview-head-actions { position: static; }
+}
 .ai-preview-crumbs [data-slide-step] { min-width: 30px; font-size: 18px; padding-block: 1px; }
 .ai-preview-crumbs [aria-live] { font-variant-numeric: tabular-nums; }
 .ai-compare-controls label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; }

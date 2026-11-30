@@ -3,22 +3,36 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:47847 http://127.0.0.1:47848; object-src 'none'; base-uri 'none'">
 <title>AI Assistant</title>
-<link rel="stylesheet" href="styles.css?v=slides">
-<script src="assets/plugins.js"></script><script defer src="panel-lifetime.js"></script><script defer src="on-demand.js"></script>
+<link rel="stylesheet" href="styles.css?v=acceptance-fixes">
+<script src="assets/plugins.js"></script><script defer src="panel-lifetime.js?v=task-notifications"></script><script defer src="on-demand.js?v=panel-actions"></script>
 <script defer src="format-model.js"></script>
-<script defer src="presentation-native.js"></script>
-<script defer src="presentation-panel.js?v=on-demand"></script>
+<script defer src="clear-text.js"></script>
+<script defer src="traffic.js?v=top-launch"></script>
+<script defer src="image-area-geometry.js"></script>
+<script defer src="image-layout.js"></script>
+<script defer src="image-area-activity.js"></script>
+<script defer src="presentation-area.js?v=cursor-image"></script>
+<script defer src="request-history.js?v=compact-status"></script>
+<script defer src="presentation-native.js?v=slide-apply"></script>
+<script defer src="presentation-preview.js?v=slide-apply"></script>
+<script defer src="presentation-panel.js?v=slide-apply"></script>
 <script defer src="editor-theme.js"></script>
-</head><body>
-<header><img src="assets/icon-designer.png" alt=""><strong>AI Assistant</strong></header>
-<section class="connection-bar" aria-label="Подключение">
-  <div class="connection-row">
-    <button id="pair" type="button" hidden>Подключить</button>
+<script defer src="native-header.js?v=top-launch"></script>
+</head><body class="presentation-panel">
+<header><img src="assets/icon-designer.png" alt=""><strong>AI Assistant</strong>
+  <button id="pair" type="button" hidden>Подключить</button>
+
+</header>
+<div class="scenario-submit panel-launch">
     <button id="send" type="button" class="primary" disabled>Запустить</button>
     <button id="cancel" type="button" hidden>Отменить задачу</button>
+    <button id="newImage" type="button" hidden>Новое изображение</button>
+    <div class="panel-telemetry">
+    <span id="connection" class="panel-connection-status" data-state="idle" role="status" aria-live="polite">Не подключено</span>
+    <span class="panel-traffic"><span title="Отправлено">↑ <output id="trafficSent">0 Б</output></span><span title="Получено">↓ <output id="trafficReceived">0 Б</output></span></span>
+    <span id="trafficTasks" class="panel-traffic-tasks" title="Отправлено: 0 · Готово: 0">0/0</span>
   </div>
-  <div class="connection-status-row"><span id="connection" role="status">Не подключено</span></div>
-</section>
+</div>
 <div class="scenario-strip presentation-scenarios">
   <nav aria-label="Сценарии">
     <button type="button" data-scenario="format" class="active" aria-pressed="true">Форматирование</button>
@@ -26,21 +40,37 @@
   </nav>
 </div>
 <main>
+  <section id="historyControls" hidden>
+    <label>История запросов презентации<select id="requestHistory"></select></label>
+  </section>
   <h1 id="heading">Форматирование текста</h1>
   <p id="hint">Опишите, как оформить текст в выделении или во всей презентации.</p>
   <label id="scopeLabel">Область
-    <select id="scope"><option value="document">Вся презентация</option><option value="selection">Выделенный текст</option></select>
+    <select id="scope"><option value="auto">Авто · выделение или вся презентация</option><option value="selection">Выделенный текст</option><option value="document">Вся презентация</option></select>
   </label>
-  <label><span id="promptLabel">Как оформить текст</span><textarea id="prompt" rows="4" maxlength="4000" required></textarea></label>
+  <label><span id="promptLabel">Напишите, как оформить текст</span><textarea id="prompt" rows="4" maxlength="4000" aria-describedby="promptHelp" required></textarea></label>
+  <p id="promptHelp" class="muted">Введите запрос, чтобы подготовить оформление.</p>
   <label id="ratioLabel" hidden>Пропорции изображения
-    <select id="ratio"><option value="16:9">16:9 — широкое</option><option value="4:3">4:3 — стандартное</option><option value="1:1">1:1 — квадрат</option><option value="9:16">9:16 — вертикальное</option></select>
+    <select id="ratio"><option value="16:9">16:9 — широкое</option><option value="4:3">4:3 — стандартное</option><option value="1:1">1:1 — квадрат</option><option value="9:16">9:16 — вертикальное</option><option value="3:4">3:4 — портрет</option><option value="3:2">3:2 — фото</option><option value="2:3">2:3 — портретное фото</option><option value="2:1">2:1 — панорама</option><option value="1.618:1">1,618:1 — золотое сечение</option><option value="1:1.618">1:1,618 — золотое сечение</option><option value="custom">Произвольные пропорции</option></select>
   </label>
+  <div id="customRatios" class="slide-ratio-inputs" hidden>
+    <label>Доля ширины<input id="ratioWidth" type="number" min="1" max="1000" step="any" value="16"></label>
+    <label>Доля высоты<input id="ratioHeight" type="number" min="1" max="1000" step="any" value="9"></label>
+  </div>
+  <div id="slideAreaControls" hidden>
+    <button id="chooseFirst" type="button">Выбрать область</button>
+    <p id="slideAreaStatus" class="image-area-status muted" role="status" hidden></p>
+  </div>
+
   <section id="resultPanel" hidden>
-    <div class="result-heading"><h2>Результат</h2><button id="refine" type="button" hidden>Уточнить</button></div>
-    <pre id="result"></pre>
-    <img id="imagePreview" hidden alt="Сгенерированная иллюстрация">
+    <div class="result-heading"><h2>Результат</h2><div class="result-heading-actions">
+      <button id="formatPreviewOpen" type="button" hidden><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></svg> Просмотр</button>
+    </div></div>
+    <button id="previewOpen" class="slide-result-preview" type="button" aria-label="Увеличить изображение и открыть действия" hidden>
+      <img id="resultImage" alt=""><span>Увеличить</span>
+    </button>
+    <div class="actions" id="actionDock" hidden><button id="insert" type="button">Применить</button><button id="chooseReady" type="button" hidden>Вставить рамкой</button><button id="refine" type="button" hidden>Уточнить изображение</button><button id="retarget" type="button" hidden>Вставить на текущий слайд</button></div>
   </section>
 </main>
-<p id="status" role="status" aria-live="polite">Подключение начнётся при первом запуске.</p>
-<footer id="actionDock" hidden><div class="actions"><button id="insert" type="button">Применить</button></div></footer>
+<footer class="panel-status"><p id="status"><span id="statusMessage" role="status" aria-live="polite">Подключение начнётся при первом запуске.</span><span id="requestTime" title="Время запроса" hidden></span></p></footer>
 </body></html>

@@ -13,7 +13,7 @@
         signal: AbortSignal.timeout(45000)
       });
     } catch {
-      throw Error('Помощник запуска недоступен. Запустите GigaCowork или проверьте его установку, затем нажмите «Запустить» ещё раз.');
+      throw Error('Помощник запуска недоступен. Запустите GigaCowork или проверьте его установку, затем повторите действие в AI Assistant.');
     }
     if (!response.ok) {
       const detail = await response.json().catch(() => ({}));

@@ -6,40 +6,14 @@
   "variations": [
     {
       "description": "AI Assistant Host · GigaCowork",
-      "url": "index.html?v=panel-lifetime",
+      "url": "editor-entry.html?v=1",
       "icons": [
         "assets/icon-designer.png",
         "assets/icon-designer@2x.png"
       ],
       "isViewer": false,
       "EditorsSupport": [
-        "word"
-      ],
-      "isVisual": true,
-      "isModal": false,
-      "isInsideMode": true,
-      "initDataType": "text",
-      "initData": "",
-      "buttons": [],
-      "size": [
-        420,
-        700
-      ],
-      "minSize": [
-        340,
-        450
-      ],
-      "initOnSelectionChanged": true
-    },
-    {
-      "description": "AI Assistant Host · GigaCowork",
-      "url": "presentation.html?v=panel-lifetime",
-      "icons": [
-        "assets/icon-designer.png",
-        "assets/icon-designer@2x.png"
-      ],
-      "isViewer": false,
-      "EditorsSupport": [
+        "word",
         "slide"
       ],
       "isVisual": true,
